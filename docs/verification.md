@@ -19,3 +19,7 @@ The functional runs covered create/no-op, changed-file diffs, annotation updates
 The six release targets were cross-compiled for Linux/macOS/Windows on amd64/arm64. Only macOS arm64 runtime execution was verified locally; CI exercises Linux amd64. No Windows runtime execution, production Harbor rollout, public release signature, or Terraform/OpenTofu registry onboarding is claimed by this record.
 
 No existing cluster or corporate infrastructure was changed during this implementation. The provider does not claim Flux deployment readiness from a successful publication.
+
+## Release automation validation
+
+On 2026-12-07, after adding Release Please, Go checks/build, strict OpenSpec validation, actionlint, GoReleaser configuration validation and both real CLI integration suites passed again. The release PR and signed publication are separate milestones: signed publication still requires a configured GPG key and an explicitly merged release PR.
