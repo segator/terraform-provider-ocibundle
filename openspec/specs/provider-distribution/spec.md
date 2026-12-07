@@ -37,3 +37,10 @@ The repository SHALL retain OpenSpec requirements and scenarios, validate them i
 #### Scenario: Verify a change
 - **WHEN** CI runs
 - **THEN** specification validation, Go checks and real provider integration scenarios SHALL run before a release can be prepared.
+
+### Requirement: Released provider installation
+After publication, automation SHALL verify the exact released version installs from the public Terraform Registry using a clean directory and direct-only CLI configuration. It SHALL validate the configuration and retrieve the provider schema. Registry indexing retries SHALL be bounded, and failures SHALL fail the workflow rather than fall back to a local binary.
+
+#### Scenario: Consume published binaries
+- **WHEN** a signed release has been indexed by Terraform Registry
+- **THEN** a clean Terraform initialization SHALL download that exact version, validate its configuration and expose the artifact resource schema.

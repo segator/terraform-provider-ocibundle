@@ -7,6 +7,14 @@ Conventional commits on main SHALL create or update a release pull request conta
 - **WHEN** a releasable commit reaches main and no release exists
 - **THEN** automation SHALL open a 0.1.0 release pull request without publishing binaries.
 
+
+### Requirement: Released provider installation
+After publication, automation SHALL verify the exact released version installs from the public Terraform Registry using a clean directory and direct-only CLI configuration. It SHALL validate the configuration and retrieve the provider schema. Registry indexing retries SHALL be bounded, and failures SHALL fail the workflow rather than fall back to a local binary.
+
+#### Scenario: Consume published binaries
+- **WHEN** a signed release has been indexed by Terraform Registry
+- **THEN** a clean Terraform initialization SHALL download that exact version, validate its configuration and expose the artifact resource schema.
+
 ## MODIFIED Requirements
 
 ### Requirement: Signed releases

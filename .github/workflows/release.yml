@@ -62,3 +62,48 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GPG_FINGERPRINT: ${{ steps.gpg.outputs.fingerprint }}
+  verify-install:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: '1.15.3'
+          terraform_wrapper: false
+      - name: Install the published version from Terraform Registry
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          workdir="$(mktemp -d)"
+          export TF_CLI_CONFIG_FILE="$workdir/terraform.rc"
+          printf 'provider_installation {\n  direct {}\n}\n' > "$TF_CLI_CONFIG_FILE"
+          unset TF_PLUGIN_CACHE_DIR TF_DATA_DIR
+          cd "$workdir"
+          cat > main.tf <<EOF
+          terraform {
+            required_providers {
+              ocibundle = {
+                source  = "segator/ocibundle"
+                version = "= ${RELEASE_TAG#v}"
+              }
+            }
+          }
+          provider "ocibundle" {
+            registry = "registry.example.invalid"
+          }
+          EOF
+          # The first release requires one-time Registry onboarding; subsequent
+          # releases arrive via its webhook. Wait up to ten minutes for indexing.
+          installed=false
+          for attempt in {1..30}; do
+            if terraform init -backend=false -input=false -no-color; then
+              installed=true
+              break
+            fi
+            sleep 20
+          done
+          "$installed" || { echo 'Released version is not installable from Terraform Registry.'; exit 1; }
+          terraform validate -no-color
+          terraform providers schema -json > schema.json
+          jq --exit-status '.provider_schemas["registry.terraform.io/segator/ocibundle"].resource_schemas.ocibundle_artifact' schema.json > /dev/null
+          printf 'Verified Terraform Registry installation of %s\n' "$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"

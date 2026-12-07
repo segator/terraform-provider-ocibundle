@@ -18,7 +18,7 @@ Release Please runs on main after the full CI workflow succeeds. It maintains a 
 
 Enable **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests** so the workflow token can create the release PR. The workflow does not approve or merge it. No personal access token is required.
 
-Merging the release PR creates a version tag and a **draft** GitHub release. The workflow explicitly calls signed publication because a tag created by `GITHUB_TOKEN` does not trigger another workflow. Publication checks out that exact tag, runs the Go/spec/security checks and Terraform/OpenTofu integrations, uploads all assets, then publishes the release.
+Merging the release PR creates a version tag and a **draft** GitHub release. The workflow explicitly calls signed publication because a tag created by `GITHUB_TOKEN` does not trigger another workflow. Publication checks out that exact tag, runs the Go/spec/security checks and Terraform/OpenTofu integrations, uploads all assets, then publishes the release. A final job installs the exact version from Terraform Registry in a clean directory with a direct-only CLI configuration, validates it and reads its schema. It waits up to ten minutes for indexing and fails if installation is unavailable; no local mirror fallback is used.
 
 Bot-created release PRs do not trigger the ordinary PR workflow with the default token. Main is verified before release preparation, and the exact release ref is verified again before publication.
 
@@ -28,7 +28,7 @@ Bot-created release PRs do not trigger the ordinary PR workflow with the default
 2. Provision a provider-release GPG signing key. Keep it separate from registry credentials. Terraform Registry's publishing documentation currently requires an RSA or DSA key; use an appropriate RSA key.
 3. Configure GitHub Actions secrets `GPG_PRIVATE_KEY` (ASCII-armored private key) and `PASSPHRASE`. The workflow fails if the private key is absent. Register only its **public** key with the provider registries.
 4. Merge the reviewed Release Please PR only after consumer validation and signing setup. This starts the verified, signed publication flow. Creating the release PR alone does not publish anything.
-5. Publish `segator/ocibundle` through the Terraform Registry UI, selecting this public GitHub repository and the signing key.
+5. After the first GitHub release is published, onboard `segator/ocibundle` through the Terraform Registry UI, selecting this public GitHub repository and the signing key. If onboarding takes longer than the installation check timeout, rerun only the failed installation job after registration; do not republish assets.
 6. Request inclusion in the OpenTofu registry following its current provider-submission process. Terraform Registry registration does not by itself prove OpenTofu registration.
 7. Verify a clean `terraform init` and `tofu init` against the real registries and released checksums before declaring the provider publicly available.
 
