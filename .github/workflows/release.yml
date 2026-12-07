@@ -41,7 +41,7 @@ jobs:
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
           test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases" > "$RUNNER_TEMP/releases.json"
-          jq --exit-status --arg tag "$RELEASE_TAG" 'all(.[]; .tag_name != $tag or .draft == true)' "$RUNNER_TEMP/releases.json"
+          jq --slurp --exit-status --arg tag "$RELEASE_TAG" 'all(.[][]; .tag_name != $tag or .draft == true)' "$RUNNER_TEMP/releases.json"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.4'
