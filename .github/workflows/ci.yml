@@ -49,7 +49,7 @@ jobs:
         with:
           tofu_version: '1.10.8'
           tofu_wrapper: false
-      - uses: fluxcd/flux2/action@9e3364f97b0b1f9e1b1ecf31f3f4c1fd5f09396d # v2.8.7
+      - uses: fluxcd/flux2/action@54e4ba378e155ada619caafdc599e5c4d759ce5c # v2.8.7
         with:
           version: '2.8.7'
       - run: make integration TF_CLI=${{ matrix.cli }}
