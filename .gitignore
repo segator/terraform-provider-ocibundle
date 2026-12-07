@@ -1,0 +1,12 @@
+/bin/
+/dist/
+node_modules/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!*.tfvars.example
+crash.log
+*.log
+.DS_Store

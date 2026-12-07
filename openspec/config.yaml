@@ -1,0 +1,6 @@
+schema: spec-driven
+context: |
+  Write specifications, documentation, and code comments in English.
+  This is a standalone Terraform/OpenTofu provider for OCI bundles, licensed Apache-2.0.
+  Keep cloud credentials, cluster orchestration, and organization-specific routing outside the provider.
+  No unit test suite for now. Verify behavior through real CLI/registry integration scenarios.

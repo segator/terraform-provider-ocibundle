@@ -1,0 +1,17 @@
+{
+  "name": "terraform-provider-ocibundle",
+  "private": true,
+  "scripts": {
+    "spec:check": "openspec validate --all --strict --no-interactive",
+    "spec:list": "openspec list --specs"
+  },
+  "devDependencies": {
+    "@fission-ai/openspec": "2.3.0"
+  },
+  "engines": {
+    "node": ">=22.20.0"
+  },
+  "overrides": {
+    "tar": "8.1.4"
+  }
+}

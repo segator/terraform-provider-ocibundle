@@ -1,0 +1,103 @@
+# OCI Bundle Terraform Provider
+
+Publish rendered text files as deterministic OCI artifacts that Flux can consume. Native Go; no subprocesses, Docker login, kubeconfig or Flux CLI required by the provider.
+
+**Status:** initial implementation. The release workflow is prepared; no public provider version or registry registration is claimed yet. Build locally until the first signed release is published.
+
+```mermaid
+flowchart LR
+    A[Terraform inputs] --> B[templatefile / yamlencode]
+    B --> C[ocibundle_artifact]
+    C --> D[OCI registry]
+    D --> E[Flux OCIRepository]
+    E --> F[Kustomization / HelmRelease]
+    G[Kubernetes provider] --> E
+```
+
+This provider owns **C → D**. Your Terraform configuration owns rendering, registry credentials and any Kubernetes resources. A successful apply confirms the artifact is available at the **origin registry**; it does not wait for replication or cluster reconciliation.
+
+## Example
+
+The source address below becomes available through normal `init` after registry publication. For now, use the [local development instructions](docs/development.md).
+
+```hcl
+terraform {
+  required_providers {
+    ocibundle = {
+      source = "segator/ocibundle"
+    }
+  }
+}
+
+provider "ocibundle" {
+  registry = "registry.example.com"
+  # Set OCIBUNDLE_USERNAME and OCIBUNDLE_PASSWORD, or pass explicit
+  # username/password values from your existing secret-discovery mechanism.
+}
+
+resource "ocibundle_artifact" "gitops" {
+  repository = "team/gitops/cluster-a/instance"
+
+  files = {
+    "kustomization.yaml" = yamlencode({
+      resources = ["namespace.yaml"]
+    })
+    "namespace.yaml" = yamlencode({
+      apiVersion = "v1"
+      kind       = "Namespace"
+      metadata   = { name = "example" }
+    })
+  }
+}
+```
+
+- `repository_url`: `oci://registry.example.com/team/gitops/cluster-a/instance`
+- `tag`: `sha256-<hash of files and annotations>`
+- `digest`: `sha256:<manifest hash>`
+- `reference`: the repository URL pinned by digest.
+
+Use `repository_url` and `digest` (or `tag`) in your separately managed Flux `OCIRepository`. [Examples](examples/) include conditional app selection and Flux wiring.
+
+## Behavior
+
+| Event | Result |
+| --- | --- |
+| Unchanged files and metadata | No plan changes; refresh reads the registry and performs no writes. |
+| File or annotation changes | Plan shows changes; apply publishes a new content tag and retains the old artifact. |
+| Identical artifact already exists | Apply adopts it without uploading it again. |
+| Tracked artifact disappears | Normal refresh removes it from state; plan proposes recreation. |
+| Authentication / TLS / network / generic proxy 404 error | Plan/apply fails; absence is not assumed. |
+| Content tag points to unexpected bytes | Error; the provider refuses to overwrite a known collision. |
+| Resource destroyed | State removed, artifact retained by default. |
+| `retain_on_delete = false` | Destroy deletes the current manifest by digest. Other tags for that digest may also disappear. Older update artifacts remain. |
+
+## Boundaries
+
+- Inputs are a **map of rendered UTF-8 files**. Templates, feature flags and cloud lookups stay in Terraform or the caller. Binary files, symlinks and filesystem scanning are outside this first version.
+- Files are kept in state and saved plans so normal plan diffs can show changed content. `sensitive()` redacts display; it does not encrypt state. Protect your backend and registry accordingly.
+- Limits: 32 MiB of file contents, 10,000 files, and 64 KiB of user annotations. RPC, memory, backend and plan-display costs still grow with bundle size.
+- The tag is content-derived; this resource does not own mutable `latest` tags or historical garbage collection. Configure registry retention to keep anything still consumed by clusters.
+- Concurrent writers need separate repository paths, external coordination or registry immutability. OCI registries do not universally support atomic create-if-absent tags.
+- Normal refresh checks the tracked manifest. `-refresh=false` or applying an old saved plan cannot notice later registry deletion. Replicated consumers require their own availability/readiness checks.
+- Registry endpoint changes are not automatic state migrations. Use a new provider alias/resource for a different registry, then change consumers deliberately.
+
+## Documentation and development
+
+- [Provider configuration](docs/index.md)
+- [Artifact resource](docs/resources/artifact.md)
+- [Development and functional checks](docs/development.md) · [Verification record](docs/verification.md)
+- [Signed releases and registry registration](docs/releasing.md)
+- [Functional specifications](openspec/specs/) · [Implementation change](openspec/changes/implement-oci-provider/)
+
+```sh
+mise install
+npm ci --ignore-scripts
+make check
+make spec-check
+make integration TF_CLI=tofu
+make integration TF_CLI=terraform
+```
+
+Integration needs Docker and Flux CLI **on the contributor machine only**. It starts a disposable local Distribution registry, invokes the actual provider through Terraform/OpenTofu, and removes its temporary state and container. No unit-test suite is included.
+
+Licensed under Apache-2.0.
