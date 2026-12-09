@@ -6,4 +6,4 @@
 - Use Go libraries for OCI operations, never shell out from the provider.
 - No unit tests for now; exercise the real provider against a local registry with Terraform and OpenTofu.
 - Run `make check`, `make integration`, and `npm run spec:check` before publishing changes.
-- Release tags publish signed binaries only when signing secrets are configured. Registry registration is separate.
+- Release Please proposes versions; merging a release PR publishes signed binaries only after verification and signing setup. Registry registration is separate.
