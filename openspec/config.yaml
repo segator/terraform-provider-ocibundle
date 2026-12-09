@@ -2,5 +2,6 @@ schema: spec-driven
 context: |
   Write specifications, documentation, and code comments in English.
   This is a standalone Terraform/OpenTofu provider for OCI bundles, licensed Apache-2.0.
-  Keep cloud credentials, cluster orchestration, and organization-specific routing outside the provider.
+  Keep cloud provisioning, credential discovery, registry routing and Flux controller installation outside the provider.
+  A separate flux_sync resource manages only its explicitly configured OCIRepository/root pair.
   No unit test suite for now. Verify behavior through real CLI/registry integration scenarios.

@@ -1,0 +1,124 @@
+# ocibundle_flux_sync
+
+Own one Flux `OCIRepository` and one root `Kustomization` as a single resource.
+Keep their manifests out of the artifact they consume. Flux itself and the target
+namespace must be installed by the caller before this resource is created.
+
+```hcl
+resource "ocibundle_flux_sync" "app" {
+  kubernetes = {
+    host                   = module.cluster.endpoint
+    cluster_ca_certificate = module.cluster.ca_pem
+    exec = {
+      api_version = "client.authentication.k8s.io/v1beta1"
+      command     = "aws"
+      args        = ["eks", "get-token", "--cluster-name", module.cluster.name, "--region", var.region]
+    }
+  }
+  name            = "app"
+  namespace       = "flux-system"
+  repository_url  = var.cluster_visible_repository_url
+  tag             = ocibundle_artifact.app.tag
+  digest          = ocibundle_artifact.app.digest
+  pull_secret_name = "registry-pull"
+  root = {
+    name          = "app"
+    path          = "./deployments"
+    dependencies  = ["platform"]
+    substitutions = { environment = var.environment }
+  }
+  depends_on = [module.flux_bootstrap]
+}
+```
+
+## Plan and refresh
+
+A first plan does not contact Kubernetes or discover schemas. Connection fields
+may be unknown until cluster creation completes. No ambient kubeconfig or current
+context is used. This resource does not install a cluster or Flux controllers.
+
+For an existing resource, normal refresh reads both objects. Changes to managed
+fields such as `repository_url`, `tag`, `root.path` or substitutions appear in the
+plan. Fixed managed fields and readiness drift appear as `reconciled = false ->
+true`. A missing object is recreated without replacing its surviving peer.
+Connectivity, TLS and authentication failures fail refresh; they are not absence.
+As with other resources, `-refresh=false` cannot detect remote changes.
+
+Only this source/root pair is tracked. Reconciliation of their descendants remains
+Flux's responsibility. Fields and annotations outside the provider's managed set
+are preserved. Do not have another reconciler manage these same fields.
+
+## Connection and authentication
+
+`kubernetes.host` must be HTTPS. `cluster_ca_certificate` is PEM; omitted CA uses
+system trust. Configure one of `token`, `client_certificate` plus `client_key`, or
+`exec`. An explicitly configured credential plugin is invoked by client-go with
+literal args and no shell; interactive input is disabled. Executable availability
+and cloud credentials remain the caller's responsibility. Registry publication
+still uses native Go without subprocesses.
+
+Token, private key and exec environment are sensitive in plan output but **stored
+in state**. Prefer renewable exec authentication to short-lived tokens stored in
+state. Protect saved plans and state. Changing the host, namespace or object names
+requires replacement; updating credentials does not.
+
+## Synchronization
+
+Create/update retry API/CRD startup within `timeout` (default `20m`). The source
+selects `tag`. Success requires `tag@digest`, the deterministic requested
+reconciliation, Ready, and `observedGeneration == metadata.generation` on both
+objects; Reconciling or Stalled cannot count as success. A stale Ready result from
+an earlier artifact cannot satisfy the wait. Readiness failures return errors and
+preserve identities of successfully written objects for the next operation.
+
+The root sets `wait = true` by default. An optional `root.health_checks` list
+selects an explicit health boundary: it sets `wait = false` and Flux `healthChecks`
+to that list (Flux ignores the list when wait is true). This confirms the selected health contract,
+**not** recursive freshness or functional correctness of every application.
+For example, an infrastructure root can select only its core Kustomization:
+
+```hcl
+health_checks = [{
+  api_version = "kustomize.toolkit.fluxcd.io/v1"
+  kind        = "Kustomization"
+  name        = "infrastructure-core"
+  namespace   = "flux-system"
+}]
+```
+
+A product Kustomization outside that list does not block this root; its owning
+stackgroup must check product health separately. A selected object that is not
+healthy still blocks apply. Changes to the list are detected during refresh.
+
+`source_interval` defaults to `1m`, `root_interval` to `10m`. `root.timeout`
+defaults to `15m` for one Flux reconciliation; the resource-level `timeout`
+bounds the entire Terraform operation. An already-running Flux reconciliation may
+finish its previous health-check timeout before processing a changed specification.
+The provider keeps waiting for the new generation, or fails at its own deadline;
+a retry can then continue. `insecure_registry`
+defaults false; enable it only for a trusted HTTP test registry.
+
+Outputs: `id`, `source_uid`, `root_uid`, `revision`, `reconciled`.
+
+## Adoption and deletion
+
+An unowned existing object requires explicit `adopt_existing = true`. Release its
+previous Terraform/Flux owner first, preserve names and review the plan. Apply
+adopts the configured fields with server-side apply and retains existing UIDs.
+The resource uses adoption rather than CLI import: resource-scoped connection
+inputs are not available to the import RPC, and credentials must not be encoded
+in an import ID. Provider-owned objects can be resumed without the adoption flag.
+
+Destroy checks recorded UIDs and deletes the root before the source. It refuses to
+delete a replacement created after refresh. `root.deletion_policy` defaults to
+`Orphan`, leaving child resources in place when the root is deleted. Set
+`MirrorPrune`, `Delete` or `WaitForTermination` explicitly if destruction should
+also remove children according to Flux semantics. `root.prune` defaults true for
+resources removed from the bundle during ordinary reconciliation.
+
+## Local verification
+
+`make integration-flux TF_CLI=tofu` (or `terraform`) creates a disposable kind
+cluster **during a saved-plan apply**, installs source/kustomize controllers,
+publishes to a local registry and exercises drift, deletion, timeout recovery and
+adoption. It never uses an existing cluster or publishes a provider release.
