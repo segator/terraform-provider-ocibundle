@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/segator/terraform-provider-ocibundle/compare/v0.1.1...v0.1.2) (2026-12-09)
+
+
+### Features
+
+* **provider:** configure Kubernetes and support Flux substitution references ([#10](https://github.com/segator/terraform-provider-ocibundle/issues/10)) ([20ca454](https://github.com/segator/terraform-provider-ocibundle/commit/20ca4544e6d0f484c5955355ec4cc880b0f30609))
+
 ## [0.1.1](https://github.com/segator/terraform-provider-ocibundle/compare/v0.1.0...v0.1.1) (2026-12-09)
 
 
