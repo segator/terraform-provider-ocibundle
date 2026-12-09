@@ -2,7 +2,7 @@
 
 Publish rendered text files as deterministic OCI artifacts that Flux can consume. Native Go; no subprocesses, Docker login, kubeconfig or Flux CLI required by the provider.
 
-**Status:** initial implementation. The release workflow is prepared; no public provider version or registry registration is claimed yet. Build locally until the first signed release is published.
+**Status:** [v0.1.0 is published](https://github.com/segator/terraform-provider-ocibundle/releases/tag/v0.1.0) and available from the [Terraform Registry](https://registry.terraform.io/providers/segator/ocibundle/latest). Release Please prepares version PRs; merging one runs verification, publishes signed binaries, and checks installation from the public registry.
 
 ```mermaid
 flowchart LR
@@ -18,13 +18,14 @@ This provider owns **C → D**. Your Terraform configuration owns rendering, reg
 
 ## Example
 
-The source address below becomes available through normal `init` after registry publication. For now, use the [local development instructions](docs/development.md).
+Run `terraform init` to install the signed release. With OpenTofu, use the explicit source `registry.terraform.io/segator/ocibundle` and run `tofu init`; onboarding in the separate OpenTofu Registry is pending. Both installation paths have been verified. For contributor builds, see the [local development instructions](docs/development.md).
 
 ```hcl
 terraform {
   required_providers {
     ocibundle = {
-      source = "segator/ocibundle"
+      source  = "segator/ocibundle"
+      version = "~> 0.1.0"
     }
   }
 }
