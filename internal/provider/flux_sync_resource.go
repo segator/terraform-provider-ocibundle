@@ -436,8 +436,7 @@ func (r *fluxSyncResource) Read(ctx context.Context, req resource.ReadRequest, r
 		return
 	}
 	desired := config.Desired(m.owner(connection))
-	request := desired.Source.GetAnnotations()[fluxsync.RequestAnnotation]
-	m.Reconciled = types.BoolValue(fluxsync.Matches(pair.Source, desired.Source) && fluxsync.Matches(pair.Root, desired.Root) && fluxsync.Ready(pair.Source, config.Revision(), request, "artifact.revision") && fluxsync.Ready(pair.Root, config.Revision(), request, "lastAppliedRevision"))
+	m.Reconciled = types.BoolValue(fluxsync.Matches(pair.Source, desired.Source) && fluxsync.Matches(pair.Root, desired.Root) && fluxsync.Ready(pair.Source, config.Revision(), "artifact.revision") && fluxsync.Ready(pair.Root, config.Revision(), "lastAppliedRevision"))
 	if pair.Source == nil {
 		m.SourceUID = types.StringValue("")
 	} else {

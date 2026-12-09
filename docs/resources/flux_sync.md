@@ -2,7 +2,9 @@
 
 Own one Flux `OCIRepository` and one root `Kustomization` as a single resource.
 Keep their manifests out of the artifact they consume. Flux itself and the target
-namespace must be installed by the caller before this resource is created.
+namespace must be installed by the caller before this resource is created. The
+cluster must serve `source.toolkit.fluxcd.io/v1` OCIRepository and
+`kustomize.toolkit.fluxcd.io/v1` Kustomization APIs.
 
 ```hcl
 resource "ocibundle_flux_sync" "app" {
@@ -65,11 +67,18 @@ requires replacement; updating credentials does not.
 ## Synchronization
 
 Create/update retry API/CRD startup within `timeout` (default `20m`). The source
-selects `tag`. Success requires `tag@digest`, the deterministic requested
-reconciliation, Ready, and `observedGeneration == metadata.generation` on both
+selects `tag`. Success requires matching managed fields, `tag@digest`, Ready,
+and `observedGeneration == metadata.generation` on both
 objects; Reconciling or Stalled cannot count as success. A stale Ready result from
-an earlier artifact cannot satisfy the wait. Readiness failures return errors and
+an earlier artifact cannot satisfy the wait. `requestedAt` asks Flux to reconcile;
+its historical `lastHandledReconcileAt` is not a completion condition, because
+overlapping reconciliations can retain an earlier request marker even after the
+current specification has converged. Readiness failures return errors and
 preserve identities of successfully written objects for the next operation.
+A failed initial Create is marked **tainted** by Terraform: the next apply replaces
+the pair. Default `Orphan` preserves its deployed children during that retry;
+a destructive deletion policy can remove them. Failed Updates are retried in place.
+See [Terraform Create semantics](https://developer.hashicorp.com/terraform/plugin/framework/resources/create).
 
 The root sets `wait = true` by default. An optional `root.health_checks` list
 selects an explicit health boundary: it sets `wait = false` and Flux `healthChecks`

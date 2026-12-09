@@ -230,6 +230,9 @@ func run(cli, binary string) error {
 		return err
 	}
 	fmt.Println("PASS infrastructure-only checks exclude an unready product; all-resource or unhealthy selected checks fail")
+	if err = s.failedCreateRecovery(); err != nil {
+		return err
+	}
 
 	if _, err = s.kubectl("-n", "flux-system", "patch", "kustomization", "fixture-root", "--type=merge", "-p", `{"spec":{"path":"./manual-change"}}`); err != nil {
 		return err
@@ -534,5 +537,71 @@ func (s *suite) expectConfigMap(version string) error {
 	if object.Data["version"] != version || object.Data["substitution"] != "injected" {
 		return fmt.Errorf("unexpected rendered ConfigMap content")
 	}
+	return nil
+}
+
+// Terraform taints a failed Create. The default Orphan policy must preserve
+// deployed children when the automatic retry replaces the source/root pair.
+func (s *suite) failedCreateRecovery() error {
+	resources := s.config["resource"].(map[string]any)
+	resources["ocibundle_artifact"].(map[string]any)["partial"] = map[string]any{
+		"repository": "test/partial", "files": map[string]string{
+			"kustomization.yaml": "resources:\n- app.yaml\n",
+			"app.yaml":           "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: partial-fixture\n  namespace: default\n",
+		},
+	}
+	root := map[string]any{"name": "partial-root", "path": "./", "timeout": "30s", "health_checks": []map[string]string{{"api_version": "v1", "kind": "ConfigMap", "name": "not-installed-yet", "namespace": "default"}}}
+	partial := map[string]any{
+		"kubernetes": s.sync()["kubernetes"], "name": "partial", "root": root,
+		"repository_url": "oci://" + s.container + ":5000/test/partial",
+		"tag":            "${ocibundle_artifact.partial.tag}", "digest": "${ocibundle_artifact.partial.digest}",
+		"insecure_registry": true, "timeout": "30s",
+	}
+	resources["ocibundle_flux_sync"].(map[string]any)["partial"] = partial
+	if err := s.save(); err != nil {
+		return err
+	}
+	failure, err := s.tf(1, "apply", "-auto-approve", "-input=false", "-no-color")
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(failure, "Kustomization did not reconcile") {
+		return fmt.Errorf("initial create did not reach the root readiness failure")
+	}
+	childUID, err := s.kubectl("-n", "default", "get", "configmap/partial-fixture", "-o", "jsonpath={.metadata.uid}")
+	if err != nil {
+		return err
+	}
+	rootUID, err := s.kubectl("-n", "flux-system", "get", "kustomization/partial-root", "-o", "jsonpath={.metadata.uid}")
+	if err != nil {
+		return err
+	}
+	root["health_checks"] = []map[string]string{}
+	partial["timeout"] = "3m"
+	if err := s.save(); err != nil {
+		return err
+	}
+	plan, err := s.tf(2, "plan", "-detailed-exitcode", "-input=false", "-no-color")
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(plan, "tainted") {
+		return fmt.Errorf("failed Create was not recorded for replacement")
+	}
+	if _, err := s.tf(0, "apply", "-auto-approve", "-input=false", "-no-color"); err != nil {
+		return err
+	}
+	newChildUID, err := s.kubectl("-n", "default", "get", "configmap/partial-fixture", "-o", "jsonpath={.metadata.uid}")
+	if err != nil {
+		return err
+	}
+	newRootUID, err := s.kubectl("-n", "flux-system", "get", "kustomization/partial-root", "-o", "jsonpath={.metadata.uid}")
+	if err != nil {
+		return err
+	}
+	if childUID == "" || childUID != newChildUID || rootUID == newRootUID {
+		return fmt.Errorf("tainted pair replacement did not preserve the child's UID")
+	}
+	fmt.Println("PASS failed initial Create is tainted; retry replaces the pair while Orphan preserves the child UID")
 	return nil
 }

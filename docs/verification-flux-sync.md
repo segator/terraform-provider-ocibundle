@@ -39,6 +39,11 @@ Observed behaviors in both CLIs:
 - A wrong digest and invalid root path failed within their configured deadlines;
   earlier success was not accepted. Recorded identities survived failure and a
   corrected apply recovered.
+- A failed initial Create was tainted by Terraform. Retry replaced the pair and
+  preserved the deployed child ConfigMap UID through Orphan deletion policy.
+- Recovery converged despite an older lastHandledReconcileAt marker: desired
+  fields, exact revision and current-generation Ready govern success. This fixes
+  the false timeout found by the initial Linux CI runs.
 - Unowned objects were refused by default, then explicitly adopted without
   replacing UIDs.
 - Pausing the existing API server made plan fail. Restoring it returned an empty

@@ -12,6 +12,8 @@
 
 - [x] 2.2 Verify selected health checks succeed with an unready excluded product, while all-resource checks fail; run through Terraform and OpenTofu.
 
+- [x] 2.3 Verify a failed initial Create is tainted and its retry preserves child UIDs with Orphan, in both CLIs.
+
 ## 3. Consumer and distribution checks
 
 - [x] 3.1 Document downstream wiring and verify a local-provider plan of the existing consumer without applying corporate infrastructure.

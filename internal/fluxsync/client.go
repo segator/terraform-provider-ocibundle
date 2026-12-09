@@ -208,7 +208,11 @@ func (c *Client) Preflight(ctx context.Context, config Config, owner, sourceUID,
 		return true, "", nil
 	})
 }
-func Ready(obj *unstructured.Unstructured, revision, request, revisionField string) bool {
+
+// requestedAt is a reconciliation hint, not a completion token: Flux can retain
+// lastHandledReconcileAt from an earlier request during overlapping reconciles.
+// Convergence is the desired spec, exact artifact revision and current generation.
+func Ready(obj *unstructured.Unstructured, revision, revisionField string) bool {
 	if obj == nil || obj.GetDeletionTimestamp() != nil {
 		return false
 	}
@@ -217,8 +221,7 @@ func Ready(obj *unstructured.Unstructured, revision, request, revisionField stri
 		return false
 	}
 	got, _, _ := unstructured.NestedString(obj.Object, strings.Split("status."+revisionField, ".")...)
-	handled, _, _ := unstructured.NestedString(obj.Object, "status", "lastHandledReconcileAt")
-	if got != revision || handled != request {
+	if got != revision {
 		return false
 	}
 	conditions, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions")
@@ -233,6 +236,9 @@ func Ready(obj *unstructured.Unstructured, revision, request, revisionField stri
 		}
 		switch condition["type"] {
 		case "Ready":
+			if observed, ok := condition["observedGeneration"].(int64); ok && observed != obj.GetGeneration() {
+				return false
+			}
 			ready = true
 		case "Reconciling", "Stalled":
 			return false
@@ -261,7 +267,7 @@ func Wait(ctx context.Context, api dynamic.ResourceInterface, desired *unstructu
 		if err != nil {
 			return false, "waiting for API", err
 		}
-		return Ready(current, revision, desired.GetAnnotations()[RequestAnnotation], revisionField), desired.GetKind() + " " + desired.GetName() + ": " + Condition(current), nil
+		return Matches(current, desired) && Ready(current, revision, revisionField), desired.GetKind() + " " + desired.GetName() + ": " + Condition(current), nil
 	})
 	return current, err
 }

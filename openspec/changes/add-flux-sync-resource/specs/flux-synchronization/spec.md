@@ -16,11 +16,15 @@ A new `ocibundle_flux_sync` SHALL plan without contacting Kubernetes, including 
 - **THEN** plan SHALL fail and SHALL NOT propose recreating the resource as if absent.
 
 ### Requirement: Paired reconciliation
-The resource SHALL create or update one OCIRepository and one root Kustomization. It SHALL wait for the requested tag/digest, reconciliation request and Ready for current generations. Previous success SHALL NOT satisfy a new revision. API/CRD startup and transient errors SHALL retry within a bounded timeout. Root readiness SHALL NOT be described as proof of all application functionality.
+The resource SHALL create or update one OCIRepository and one root Kustomization. It SHALL wait for the requested tag/digest, matching managed fields and Ready for current generations. Previous success SHALL NOT satisfy a new revision. API/CRD startup and transient errors SHALL retry within a bounded timeout. Root readiness SHALL NOT be described as proof of all application functionality.
 
 #### Scenario: Revision update
 - **WHEN** the artifact changes while Flux still reports an earlier successful revision
 - **THEN** apply SHALL wait for the new source and root revision or fail at timeout.
+
+#### Scenario: An earlier request marker remains after convergence
+- **WHEN** managed fields, exact revision and current-generation Ready match but lastHandledReconcileAt retains an earlier request
+- **THEN** synchronization SHALL succeed without treating that historical marker as a completion token.
 
 ### Requirement: Drift and missing-object recovery
 Refresh SHALL detect changes to provider-managed source/root fields and missing objects. A subsequent plan SHALL show corrective changes, and apply SHALL restore configuration. Fields owned by other actors outside this resource's managed fields SHALL be preserved. Updates SHALL NOT replace object identities unnecessarily.
@@ -39,6 +43,10 @@ The resource SHALL record object identities after successful writes, including w
 #### Scenario: Readiness failure and retry
 - **WHEN** objects were written but reconciliation times out
 - **THEN** the resource SHALL report failure, preserve tracked identities, and allow a corrected apply to converge.
+
+#### Scenario: Initial creation fails after root application
+- **WHEN** readiness fails during the initial Create and Terraform marks the resource tainted
+- **THEN** the next apply SHALL replace the source/root pair while the default Orphan policy preserves child resource identities.
 
 #### Scenario: Existing root adoption
 - **WHEN** existing objects are present and adoption is enabled
