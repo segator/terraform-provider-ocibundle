@@ -1,6 +1,6 @@
 # Releasing and registry registration
 
-No public release or registry registration is performed by preparing this repository. Local builds and integration work through an isolated filesystem mirror.
+Release preparation creates a reviewable PR. Merging that PR triggers verified, signed publication to GitHub Releases and a clean Terraform Registry installation check. See the [verification record](verification.md#first-public-release) for the first completed release. Local development and integration tests use an isolated filesystem mirror.
 
 ## Distribution
 
@@ -28,9 +28,9 @@ Bot-created release PRs do not trigger the ordinary PR workflow with the default
 2. Provision a provider-release GPG signing key. Keep it separate from registry credentials. Terraform Registry's publishing documentation currently requires an RSA or DSA key; use an appropriate RSA key.
 3. Configure GitHub Actions secrets `GPG_PRIVATE_KEY` (ASCII-armored private key) and `PASSPHRASE`. The workflow fails if the private key is absent. Register only its **public** key with the provider registries.
 4. Merge the reviewed Release Please PR only after consumer validation and signing setup. This starts the verified, signed publication flow. Creating the release PR alone does not publish anything.
-5. After the first GitHub release is published, onboard `segator/ocibundle` through the Terraform Registry UI, selecting this public GitHub repository and the signing key. If onboarding takes longer than the installation check timeout, rerun only the failed installation job after registration; do not republish assets.
+5. Complete one-time public Registry onboarding in HCP Terraform: claim the `segator` namespace, register the public signing key, and select this public GitHub repository. The namespace is managed in the `segator-oss` HCP Terraform organization. Registration can happen before the first release; the Registry indexes subsequent published releases automatically. If indexing or onboarding exceeds the installation check timeout, rerun only the failed installation job after registration; do not republish assets.
 6. Request inclusion in the OpenTofu registry following its current provider-submission process. Terraform Registry registration does not by itself prove OpenTofu registration.
-7. Verify a clean `terraform init` and `tofu init` against the real registries and released checksums before declaring the provider publicly available.
+7. Verify a clean initialization, validation and provider schema retrieval for each claimed public installation path. OpenTofu can already install this release using the explicit source `registry.terraform.io/segator/ocibundle`; this does not imply registration in `registry.opentofu.org`.
 
 ## Retry or manual tagging
 
