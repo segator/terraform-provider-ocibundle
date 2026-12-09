@@ -18,3 +18,10 @@
 
 - [x] 3.1 Document downstream wiring and verify a local-provider plan of the existing consumer without applying corporate infrastructure.
 - [x] 3.2 Run existing artifact integrations, make check, strict OpenSpec validation and Linux amd64/macOS arm64 builds; open a review PR without publishing a release.
+
+## 4. Provider configuration and ConfigMap references
+
+- [x] 4.1 Verify provider-scoped Kubernetes bootstrap and the cross-cluster refresh guard with Terraform and OpenTofu.
+- [x] 4.2 Verify ConfigMap substitution, inline precedence and the default namespace against real Flux.
+- [ ] 4.3 Validate the downstream Instance wiring with the compiled provider.
+- [ ] 4.4 Verify inherited inline values and refresh after changes with both CLIs.

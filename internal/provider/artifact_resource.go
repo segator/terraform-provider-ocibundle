@@ -66,12 +66,12 @@ func (r *artifactResource) Configure(_ context.Context, req resource.ConfigureRe
 	if req.ProviderData == nil {
 		return
 	}
-	client, ok := req.ProviderData.(*registry.Client)
+	clients, ok := req.ProviderData.(*providerClients)
 	if !ok {
 		resp.Diagnostics.AddError("Unexpected provider configuration", "Expected an OCI registry client.")
 		return
 	}
-	r.client = client
+	r.client = clients.registry
 }
 
 func knownMap(value types.Map) bool {

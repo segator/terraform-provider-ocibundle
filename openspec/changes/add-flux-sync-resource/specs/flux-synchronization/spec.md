@@ -5,7 +5,7 @@ Manage a Flux source and root as one Terraform resource while allowing a fresh c
 ## ADDED Requirements
 
 ### Requirement: Offline initial planning
-A new `ocibundle_flux_sync` SHALL plan without contacting Kubernetes, including when its connection is unknown. Lifecycle operations SHALL use the explicit resource connection, never ambient kubeconfig. Existing resources SHALL refresh against their recorded cluster; authentication and connectivity failures SHALL fail refresh rather than imply absence.
+A new `ocibundle_flux_sync` SHALL plan without contacting Kubernetes, including when its connection is unknown. Lifecycle operations SHALL use the explicit provider connection, never ambient kubeconfig. Existing resources SHALL refresh against their recorded cluster; authentication and connectivity failures SHALL fail refresh rather than imply absence.
 
 #### Scenario: New cluster
 - **WHEN** the resource has no state and the cluster endpoint and credentials are unknown
@@ -66,3 +66,38 @@ The root SHALL wait for all managed objects by default. When an explicit health-
 #### Scenario: Selected component unhealthy
 - **WHEN** a selected health-check object is not healthy
 - **THEN** the root SHALL not complete successfully until it recovers or the operation times out.
+
+### Requirement: Provider-scoped connection and namespace
+The resource SHALL use the Kubernetes connection on its configured provider alias.
+It SHALL default the namespace to `flux-system`. A registry-only provider alias
+SHALL work independently of Kubernetes bootstrap. Refresh and apply SHALL refuse
+to use a different endpoint for an existing resource. Version 0.1.1 resource-level
+connection inputs SHALL remain usable and be deprecated in favor of provider setup.
+
+#### Scenario: Initial provider connection is unresolved
+- **WHEN** cluster bootstrap is planned in the same apply and the provider endpoint is unknown
+- **THEN** initial planning SHALL succeed and apply SHALL use the resolved endpoint.
+
+### Requirement: Flux substitution references
+The resource SHALL pass ordered ConfigMap and Secret references to Flux `postBuild.substituteFrom`.
+It SHALL retain the existing inline substitutions. Flux SHALL resolve data in the root namespace,
+using existing Flux precedence and optional-reference rules. Terraform SHALL track references only.
+
+#### Scenario: Existing ConfigMap variable
+- **WHEN** the root references a ConfigMap in its namespace
+- **THEN** Flux SHALL substitute values from it while Terraform records only its identity.
+
+### Requirement: Inherit existing Flux inline variables
+The resource MAY reference a different Kustomization in the same namespace as
+its source for inline variables. Apply SHALL require that object's
+spec.postBuild.substitute map and overlay explicitly configured substitutions.
+Its Ready condition SHALL NOT gate this read. Existing-resource refresh SHALL
+compare the effective variables with the managed root and plan correction.
+
+#### Scenario: An independent platform root publishes variables
+- **WHEN** a platform Kustomization publishes inline variables and its own inventory is unready
+- **THEN** the managed root SHALL inherit the variables and be able to reconcile using its own artifact.
+
+#### Scenario: The platform changes an inherited value
+- **WHEN** an inherited value changes on the source Kustomization
+- **THEN** Terraform refresh SHALL detect that change and apply SHALL update the managed root.

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"reflect"
@@ -42,9 +43,16 @@ type Exec struct {
 	Args       []string          `json:"args"`
 	Env        map[string]string `json:"env"`
 }
+type SubstituteReference struct {
+	Kind, Name string
+	Optional   bool
+}
+
 type HealthCheck struct{ APIVersion, Kind, Name, Namespace string }
 
 type Config struct {
+	InheritSubstitutionsFrom                                          string
+	SubstituteFrom                                                    []SubstituteReference
 	HealthChecks                                                      []HealthCheck
 	Namespace, Name, RootName, RepositoryURL, Tag, Digest, PullSecret string
 	SourceInterval, RootInterval, Path, DeletionPolicy, RootTimeout   string
@@ -103,8 +111,19 @@ func (c Config) Desired(owner string) Pair {
 	}
 	rootSpec["healthChecks"] = checks
 	rootSpec["wait"] = len(checks) == 0
-	if len(c.Substitutions) > 0 {
-		rootSpec["postBuild"] = map[string]any{"substitute": stringMap(c.Substitutions)}
+	if len(c.Substitutions) > 0 || len(c.SubstituteFrom) > 0 {
+		postBuild := map[string]any{}
+		if len(c.Substitutions) > 0 {
+			postBuild["substitute"] = stringMap(c.Substitutions)
+		}
+		if len(c.SubstituteFrom) > 0 {
+			refs := make([]any, 0, len(c.SubstituteFrom))
+			for _, ref := range c.SubstituteFrom {
+				refs = append(refs, map[string]any{"kind": ref.Kind, "name": ref.Name, "optional": ref.Optional})
+			}
+			postBuild["substituteFrom"] = refs
+		}
+		rootSpec["postBuild"] = postBuild
 	}
 	request := Hash(struct {
 		Source, Root any
@@ -148,6 +167,50 @@ func (c *Client) Read(ctx context.Context, config Config) (Pair, error) {
 	}
 	return Pair{source, root}, nil
 }
+
+// InheritSubstitutions copies only the source Kustomization's inline variables.
+// The source need not reconcile its own artifact before its configuration is read.
+func (c *Client) InheritSubstitutions(ctx context.Context, config *Config, wait bool) error {
+	name := config.InheritSubstitutionsFrom
+	if name == "" {
+		return nil
+	}
+	if name == config.RootName {
+		return fmt.Errorf("a Kustomization cannot inherit substitutions from itself")
+	}
+	read := func() (bool, string, error) {
+		obj, err := Get(ctx, c.Root, name)
+		if err != nil {
+			return false, "", err
+		}
+		message := fmt.Sprintf("Kustomization %s/%s must provide spec.postBuild.substitute", config.Namespace, name)
+		if obj == nil || obj.GetDeletionTimestamp() != nil {
+			return false, message, nil
+		}
+		values, _, err := unstructured.NestedStringMap(obj.Object, "spec", "postBuild", "substitute")
+		if err != nil {
+			return false, "", err
+		}
+		if len(values) == 0 {
+			return false, message, nil
+		}
+		maps.Copy(values, config.Substitutions)
+		config.Substitutions = values
+		return true, "", nil
+	}
+	if wait {
+		return Poll(ctx, read)
+	}
+	ready, message, err := read()
+	if err != nil {
+		return err
+	}
+	if !ready {
+		return errors.New(message)
+	}
+	return nil
+}
+
 func owns(obj *unstructured.Unstructured, owner, uid string, adopt bool) bool {
 	return obj == nil || adopt || obj.GetAnnotations()[OwnerAnnotation] == owner || (uid != "" && string(obj.GetUID()) == uid)
 }
