@@ -2,7 +2,7 @@
 
 Publish rendered text files as deterministic OCI artifacts that Flux can consume. Artifact publication uses native Go without subprocesses, Docker login, kubeconfig or Flux CLI. The optional Flux synchronization resource uses an explicit Kubernetes connection and may invoke an explicitly configured authentication plugin.
 
-**Status:** [v0.1.1 is published](https://github.com/segator/terraform-provider-ocibundle/releases/tag/v0.1.1) and available from the [Terraform Registry](https://registry.terraform.io/providers/segator/ocibundle/latest). Release Please prepares version PRs; merging one runs verification, publishes signed binaries, and checks installation from the public registry.
+**Status:** GitHub hosts the signed [v0.1.1 release](https://github.com/segator/terraform-provider-ocibundle/releases/tag/v0.1.1). Check the [Terraform Registry](https://registry.terraform.io/providers/segator/ocibundle/latest) for indexed versions. Release Please runs verification, publishes signed binaries, and checks installation from the public registry.
 
 ```mermaid
 flowchart LR
