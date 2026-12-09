@@ -60,12 +60,9 @@ contract of any particular product's nested Kustomizations. A consumer must defi
 that contract so an earlier stackgroup does not wait on configuration delivered by
 a later one. No cloud-cluster clean-install claim is made from the local fixture.
 
-## Provider configuration and variable inheritance
+## Provider configuration and substitution references
 
-The full Terraform and OpenTofu kind suites also passed with the provider-level
-Kubernetes connection. They verify the initial saved plan, the default
-flux-system namespace, ConfigMap substitution with inline overrides, and a
-variable inherited from a separate unready Kustomization. Updating that source
-was detected during refresh and propagated on apply. Retargeting the provider to
-a different endpoint was rejected before accessing it. The downstream existing
-cluster plan passed with the locally compiled provider.
+The full Terraform and OpenTofu kind suites exercise the provider-level Kubernetes
+connection, initial saved plan, default flux-system namespace and ConfigMap
+substitution with inline overrides. Retargeting the provider to a different
+endpoint is rejected before accessing it.

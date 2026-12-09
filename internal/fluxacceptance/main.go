@@ -84,29 +84,7 @@ func bootstrapCluster(dir, name, registry string) error {
 	if _, err := command(nil, dir, "flux", "install", "--kubeconfig", kubeconfig, "--components=source-controller,kustomize-controller", "--version=v2.8.7", "--timeout=5m"); err != nil {
 		return err
 	}
-	if _, err := command(nil, dir, "kubectl", "--kubeconfig", kubeconfig, "-n", "flux-system", "create", "configmap", "fixture-vars", "--from-literal=registry_host=registry.example.invalid", "--from-literal=value=overridden"); err != nil {
-		return err
-	}
-	platform := filepath.Join(dir, "platform.yaml")
-	if err := os.WriteFile(platform, []byte(`apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: platform-root
-  namespace: flux-system
-spec:
-  interval: 1m
-  prune: false
-  sourceRef:
-    kind: OCIRepository
-    name: absent
-  postBuild:
-    substitute:
-      platform_namespace: platform-initial
-      value: platform-overridden
-`), 0600); err != nil {
-		return err
-	}
-	_, err := command(nil, dir, "kubectl", "--kubeconfig", kubeconfig, "create", "-f", platform)
+	_, err := command(nil, dir, "kubectl", "--kubeconfig", kubeconfig, "-n", "flux-system", "create", "configmap", "fixture-vars", "--from-literal=registry_host=registry.example.invalid", "--from-literal=value=overridden")
 	return err
 }
 func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
@@ -175,11 +153,11 @@ func run(cli, binary string) error {
 		"provider":  map[string]any{"ocibundle": []any{map[string]any{"registry": s.registry, "plain_http": true}, map[string]any{"alias": "sync", "kubernetes": connection}}},
 		"resource": map[string]any{
 			"terraform_data":     map[string]any{"cluster": map[string]any{"input": s.cluster, "provisioner": []any{map[string]any{"local-exec": map[string]any{"command": bootstrapCommand}}}}},
-			"ocibundle_artifact": map[string]any{"example": map[string]any{"repository": "test/bundle", "files": map[string]string{"kustomization.yaml": "resources:\n- app.yaml\n", "app.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: flux-fixture\n  namespace: default\ndata:\n  version: one\n  substitution: $${value}\n  registry: $${registry_host}\n  platform: $${platform_namespace}\n"}}},
+			"ocibundle_artifact": map[string]any{"example": map[string]any{"repository": "test/bundle", "files": map[string]string{"kustomization.yaml": "resources:\n- app.yaml\n", "app.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: flux-fixture\n  namespace: default\ndata:\n  version: one\n  substitution: $${value}\n  registry: $${registry_host}\n"}}},
 			"ocibundle_flux_sync": map[string]any{"example": map[string]any{
 				"provider": "ocibundle.sync",
 				"name":     "fixture", "repository_url": "oci://" + s.container + ":5000/test/bundle", "tag": "${ocibundle_artifact.example.tag}", "digest": "${ocibundle_artifact.example.digest}", "insecure_registry": true, "timeout": "3m",
-				"root": map[string]any{"name": "fixture-root", "path": "./", "timeout": "5s", "inherit_substitutions_from": "platform-root", "substitutions": map[string]string{"value": "injected"}, "substitute_from": []any{map[string]any{"kind": "ConfigMap", "name": "fixture-vars"}, map[string]any{"kind": "Secret", "name": "optional-fixture-vars", "optional": true}}},
+				"root": map[string]any{"name": "fixture-root", "path": "./", "timeout": "5s", "substitutions": map[string]string{"value": "injected"}, "substitute_from": []any{map[string]any{"kind": "ConfigMap", "name": "fixture-vars"}, map[string]any{"kind": "Secret", "name": "optional-fixture-vars", "optional": true}}},
 			}},
 		},
 		"data":   map[string]any{"external": map[string]any{"connection": map[string]any{"program": []string{s.binary, "-connection", s.kubeconfig}, "depends_on": []string{"terraform_data.cluster"}}}},
@@ -215,27 +193,6 @@ func run(cli, binary string) error {
 		return err
 	}
 	fmt.Println("PASS single apply bootstraps the provider-scoped connection, defaults to flux-system and resolves ConfigMap substitutions; no-op plan")
-	inherited, err := s.kubectl("-n", "default", "get", "configmap/flux-fixture", "-o", "jsonpath={.data.platform}")
-	if err != nil || inherited != "platform-initial" {
-		return fmt.Errorf("initial platform inline variable was not inherited: %v", err)
-	}
-	if _, err = s.kubectl("-n", "flux-system", "patch", "kustomization/platform-root", "--type=merge", "-p", `{"spec":{"postBuild":{"substitute":{"platform_namespace":"platform-updated"}}}}`); err != nil {
-		return err
-	}
-	if _, err = s.tf(2, "plan", "-detailed-exitcode", "-input=false", "-no-color"); err != nil {
-		return err
-	}
-	if _, err = s.tf(0, "apply", "-auto-approve", "-input=false", "-no-color"); err != nil {
-		return err
-	}
-	inherited, err = s.kubectl("-n", "default", "get", "configmap/flux-fixture", "-o", "jsonpath={.data.platform}")
-	if err != nil || inherited != "platform-updated" {
-		return fmt.Errorf("platform variable changes were not applied: %v", err)
-	}
-	if _, err = s.tf(0, "plan", "-detailed-exitcode", "-input=false", "-no-color"); err != nil {
-		return err
-	}
-	fmt.Println("PASS inline variables inherited from a separate unready Kustomization and updated after source drift")
 	oldHost := connection["host"]
 	connection["host"] = "https://127.0.0.1:1"
 	if err = s.save(); err != nil {

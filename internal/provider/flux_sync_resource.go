@@ -78,17 +78,16 @@ type substituteReferenceModel struct {
 var substituteReferenceType = types.ObjectType{AttrTypes: map[string]attr.Type{"kind": types.StringType, "name": types.StringType, "optional": types.BoolType}}
 
 type rootModel struct {
-	InheritSubstitutionsFrom types.String `tfsdk:"inherit_substitutions_from"`
-	SubstituteFrom           types.List   `tfsdk:"substitute_from"`
-	Timeout                  types.String `tfsdk:"timeout"`
-	HealthChecks             types.List   `tfsdk:"health_checks"`
-	Name                     types.String `tfsdk:"name"`
-	Path                     types.String `tfsdk:"path"`
-	Dependencies             types.List   `tfsdk:"dependencies"`
-	Substitutions            types.Map    `tfsdk:"substitutions"`
-	Annotations              types.Map    `tfsdk:"annotations"`
-	Prune                    types.Bool   `tfsdk:"prune"`
-	DeletionPolicy           types.String `tfsdk:"deletion_policy"`
+	SubstituteFrom types.List   `tfsdk:"substitute_from"`
+	Timeout        types.String `tfsdk:"timeout"`
+	HealthChecks   types.List   `tfsdk:"health_checks"`
+	Name           types.String `tfsdk:"name"`
+	Path           types.String `tfsdk:"path"`
+	Dependencies   types.List   `tfsdk:"dependencies"`
+	Substitutions  types.Map    `tfsdk:"substitutions"`
+	Annotations    types.Map    `tfsdk:"annotations"`
+	Prune          types.Bool   `tfsdk:"prune"`
+	DeletionPolicy types.String `tfsdk:"deletion_policy"`
 }
 
 var (
@@ -165,7 +164,6 @@ func (r *fluxSyncResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 					"namespace":   defaultString("", "Namespace of the checked object; empty uses Flux's default scope."),
 				}},
 			},
-			"inherit_substitutions_from": defaultString("", "Same-namespace Kustomization whose inline Flux substitutions are merged during apply and refresh. Explicit substitutions take precedence."),
 			"substitute_from": schema.ListNestedAttribute{Optional: true, Computed: true,
 				Default:     listdefault.StaticValue(types.ListValueMust(substituteReferenceType, []attr.Value{})),
 				Description: "Ordered Flux substitution references to ConfigMaps or Secrets in the root namespace. Terraform stores references only.",
@@ -250,7 +248,7 @@ func (r *fluxSyncResource) unpack(ctx context.Context, m fluxSyncModel, d *diag.
 			d.Append(exec.Env.ElementsAs(ctx, &connection.Exec.Env, false)...)
 		}
 	}
-	config := fluxsync.Config{InheritSubstitutionsFrom: root.InheritSubstitutionsFrom.ValueString(), Namespace: m.Namespace.ValueString(), Name: m.Name.ValueString(), RootName: root.Name.ValueString(), RepositoryURL: m.RepositoryURL.ValueString(), Tag: m.Tag.ValueString(), Digest: m.Digest.ValueString(), PullSecret: m.PullSecret.ValueString(), SourceInterval: m.SourceInterval.ValueString(), RootInterval: m.RootInterval.ValueString(), Insecure: m.Insecure.ValueBool(), Path: root.Path.ValueString(), Prune: root.Prune.ValueBool(), DeletionPolicy: root.DeletionPolicy.ValueString(), RootTimeout: root.Timeout.ValueString(), Dependencies: []string{}, Substitutions: map[string]string{}, Annotations: map[string]string{}}
+	config := fluxsync.Config{Namespace: m.Namespace.ValueString(), Name: m.Name.ValueString(), RootName: root.Name.ValueString(), RepositoryURL: m.RepositoryURL.ValueString(), Tag: m.Tag.ValueString(), Digest: m.Digest.ValueString(), PullSecret: m.PullSecret.ValueString(), SourceInterval: m.SourceInterval.ValueString(), RootInterval: m.RootInterval.ValueString(), Insecure: m.Insecure.ValueBool(), Path: root.Path.ValueString(), Prune: root.Prune.ValueBool(), DeletionPolicy: root.DeletionPolicy.ValueString(), RootTimeout: root.Timeout.ValueString(), Dependencies: []string{}, Substitutions: map[string]string{}, Annotations: map[string]string{}}
 	if !root.Dependencies.IsNull() {
 		d.Append(root.Dependencies.ElementsAs(ctx, &config.Dependencies, false)...)
 	}
@@ -327,11 +325,6 @@ func (r *fluxSyncResource) ValidateConfig(ctx context.Context, req resource.Vali
 				resp.Diagnostics.AddError("Invalid deletion policy", "Use Orphan, MirrorPrune, Delete or WaitForTermination")
 			}
 		}
-		if source := v.InheritSubstitutionsFrom.ValueString(); source != "" {
-			if source == v.Name.ValueString() || len(validation.IsDNS1123Subdomain(source)) != 0 {
-				resp.Diagnostics.AddError("Invalid inherited substitution source", "Use the name of a different Kustomization in the root namespace.")
-			}
-		}
 		if !v.SubstituteFrom.IsNull() {
 			var refs []substituteReferenceModel
 			resp.Diagnostics.Append(v.SubstituteFrom.ElementsAs(ctx, &refs, false)...)
@@ -400,10 +393,6 @@ func (r *fluxSyncResource) reconcile(ctx context.Context, m *fluxSyncModel, d *d
 	duration, _ := time.ParseDuration(m.Timeout.ValueString())
 	opctx, cancel := context.WithTimeout(ctx, duration)
 	defer cancel()
-	if err = client.InheritSubstitutions(opctx, &config, true); err != nil {
-		d.AddError("Cannot load inherited Flux substitutions", err.Error())
-		return
-	}
 	owner := m.owner(connection)
 	desired := config.Desired(owner)
 	if err = client.Preflight(opctx, config, owner, m.SourceUID.ValueString(), m.RootUID.ValueString(), m.AdoptExisting.ValueBool()); err != nil {
@@ -489,11 +478,6 @@ func (r *fluxSyncResource) Read(ctx context.Context, req resource.ReadRequest, r
 		resp.State.RemoveResource(ctx)
 		return
 	}
-	managedSubstitutions := config.Substitutions
-	if err = client.InheritSubstitutions(ctx, &config, false); err != nil {
-		resp.Diagnostics.AddError("Cannot refresh inherited Flux substitutions", err.Error())
-		return
-	}
 	m.ClusterHost = types.StringValue(strings.TrimSuffix(connection.Host, "/"))
 	desired := config.Desired(m.owner(connection))
 	m.Reconciled = types.BoolValue(fluxsync.Matches(pair.Source, desired.Source) && fluxsync.Matches(pair.Root, desired.Root) && fluxsync.Ready(pair.Source, config.Revision(), "artifact.revision") && fluxsync.Ready(pair.Root, config.Revision(), "lastAppliedRevision"))
@@ -556,7 +540,7 @@ func (r *fluxSyncResource) Read(ctx context.Context, req resource.ReadRequest, r
 		attributes["substitute_from"], dd = types.ListValueFrom(ctx, substituteReferenceType, refs)
 		resp.Diagnostics.Append(dd...)
 		substitutions := map[string]string{}
-		for k := range managedSubstitutions {
+		for k := range config.Substitutions {
 			v, found, _ := unstructured.NestedString(pair.Root.Object, "spec", "postBuild", "substitute", k)
 			if found {
 				substitutions[k] = v

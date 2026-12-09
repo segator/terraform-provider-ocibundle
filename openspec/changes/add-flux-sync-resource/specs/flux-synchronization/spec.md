@@ -86,18 +86,3 @@ using existing Flux precedence and optional-reference rules. Terraform SHALL tra
 #### Scenario: Existing ConfigMap variable
 - **WHEN** the root references a ConfigMap in its namespace
 - **THEN** Flux SHALL substitute values from it while Terraform records only its identity.
-
-### Requirement: Inherit existing Flux inline variables
-The resource MAY reference a different Kustomization in the same namespace as
-its source for inline variables. Apply SHALL require that object's
-spec.postBuild.substitute map and overlay explicitly configured substitutions.
-Its Ready condition SHALL NOT gate this read. Existing-resource refresh SHALL
-compare the effective variables with the managed root and plan correction.
-
-#### Scenario: An independent platform root publishes variables
-- **WHEN** a platform Kustomization publishes inline variables and its own inventory is unready
-- **THEN** the managed root SHALL inherit the variables and be able to reconcile using its own artifact.
-
-#### Scenario: The platform changes an inherited value
-- **WHEN** an inherited value changes on the source Kustomization
-- **THEN** Terraform refresh SHALL detect that change and apply SHALL update the managed root.

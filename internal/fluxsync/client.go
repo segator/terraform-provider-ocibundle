@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net"
 	"net/url"
 	"reflect"
@@ -51,7 +50,6 @@ type SubstituteReference struct {
 type HealthCheck struct{ APIVersion, Kind, Name, Namespace string }
 
 type Config struct {
-	InheritSubstitutionsFrom                                          string
 	SubstituteFrom                                                    []SubstituteReference
 	HealthChecks                                                      []HealthCheck
 	Namespace, Name, RootName, RepositoryURL, Tag, Digest, PullSecret string
@@ -166,49 +164,6 @@ func (c *Client) Read(ctx context.Context, config Config) (Pair, error) {
 		return Pair{}, fmt.Errorf("read Kustomization: %w", err)
 	}
 	return Pair{source, root}, nil
-}
-
-// InheritSubstitutions copies only the source Kustomization's inline variables.
-// The source need not reconcile its own artifact before its configuration is read.
-func (c *Client) InheritSubstitutions(ctx context.Context, config *Config, wait bool) error {
-	name := config.InheritSubstitutionsFrom
-	if name == "" {
-		return nil
-	}
-	if name == config.RootName {
-		return fmt.Errorf("a Kustomization cannot inherit substitutions from itself")
-	}
-	read := func() (bool, string, error) {
-		obj, err := Get(ctx, c.Root, name)
-		if err != nil {
-			return false, "", err
-		}
-		message := fmt.Sprintf("Kustomization %s/%s must provide spec.postBuild.substitute", config.Namespace, name)
-		if obj == nil || obj.GetDeletionTimestamp() != nil {
-			return false, message, nil
-		}
-		values, _, err := unstructured.NestedStringMap(obj.Object, "spec", "postBuild", "substitute")
-		if err != nil {
-			return false, "", err
-		}
-		if len(values) == 0 {
-			return false, message, nil
-		}
-		maps.Copy(values, config.Substitutions)
-		config.Substitutions = values
-		return true, "", nil
-	}
-	if wait {
-		return Poll(ctx, read)
-	}
-	ready, message, err := read()
-	if err != nil {
-		return err
-	}
-	if !ready {
-		return errors.New(message)
-	}
-	return nil
 }
 
 func owns(obj *unstructured.Unstructured, owner, uid string, adopt bool) bool {

@@ -24,4 +24,3 @@
 - [x] 4.1 Verify provider-scoped Kubernetes bootstrap and the cross-cluster refresh guard with Terraform and OpenTofu.
 - [x] 4.2 Verify ConfigMap substitution, inline precedence and the default namespace against real Flux.
 - [x] 4.3 Validate the downstream Instance wiring with the compiled provider.
-- [x] 4.4 Verify inherited inline values and refresh after changes with both CLIs.

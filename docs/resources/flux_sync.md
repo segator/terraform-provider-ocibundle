@@ -36,7 +36,6 @@ resource "ocibundle_flux_sync" "app" {
     name          = "app"
     path          = "./deployments"
     dependencies  = ["platform"]
-    inherit_substitutions_from = "platform-root"
     substitutions = { environment = var.environment }
     substitute_from = [{
       kind = "ConfigMap"
@@ -93,15 +92,6 @@ from the root namespace during reconciliation. Inline `root.substitutions` take
 precedence, and later references override earlier ones. Required references must
 exist before the root reconciles. Keeping the referenced values in the cluster
 means Terraform only stores the references.
-
-`root.inherit_substitutions_from` optionally names an existing Kustomization in the
-same namespace. The provider reads its inline `spec.postBuild.substitute` map,
-then overlays `root.substitutions`. The resulting inline values take precedence
-over references handled by Flux. The referenced Kustomization must exist and
-provide variables. Its reconciliation state is independent of the read. When
-that map changes, Terraform refresh detects the drift and the next apply updates
-the managed root. For controller-only updates, share a ConfigMap through
-`substitute_from` instead. Keep secrets in Secret references rather than inline.
 
 ## Synchronization
 
