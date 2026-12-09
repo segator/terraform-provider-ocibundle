@@ -10,9 +10,9 @@
 
 - [x] 2.1 Add and run real Terraform/OpenTofu kind/Flux scenarios covering offline initial plan, create, update, no-op, manual edits, missing objects, failed readiness recovery, adoption and deletion; document the executed results.
 
-- [ ] 2.2 Verify selected health checks succeed with an unready excluded product, while all-resource checks fail; run through Terraform and OpenTofu.
+- [x] 2.2 Verify selected health checks succeed with an unready excluded product, while all-resource checks fail; run through Terraform and OpenTofu.
 
 ## 3. Consumer and distribution checks
 
-- [ ] 3.1 Document downstream wiring and verify a local-provider plan of the existing consumer without applying corporate infrastructure.
-- [ ] 3.2 Run existing artifact integrations, make check, strict OpenSpec validation and Linux amd64/macOS arm64 builds; open a review PR without publishing a release.
+- [x] 3.1 Document downstream wiring and verify a local-provider plan of the existing consumer without applying corporate infrastructure.
+- [x] 3.2 Run existing artifact integrations, make check, strict OpenSpec validation and Linux amd64/macOS arm64 builds; open a review PR without publishing a release.

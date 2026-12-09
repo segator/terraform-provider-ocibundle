@@ -25,6 +25,12 @@ Observed behaviors in both CLIs:
 - Applying that plan created the local cluster, installed Flux, published the
   artifact, created both objects and waited for their exact revision and Ready.
 - A subsequent plan was empty.
+- Explicit infrastructure checks completed with an unready excluded product.
+  All-resource checks and an unhealthy selected object failed at the deadline;
+  restoring the valid health boundary recovered.
+- The fixture uses a short root timeout: an earlier in-flight Flux reconciliation
+  can retain its previous timeout until it finishes. The provider correctly failed
+  rather than accepting stale success when this initially exceeded its deadline.
 - Manual source URL/root path edits appeared in plans and were repaired without
   replacing either UID. An incompatible digest selector was removed; an unrelated
   annotation was preserved.
