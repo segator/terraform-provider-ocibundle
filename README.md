@@ -1,6 +1,6 @@
 # OCI Bundle Terraform Provider
 
-Publish rendered text files as deterministic OCI artifacts that Flux can consume. Native Go; no subprocesses, Docker login, kubeconfig or Flux CLI required by the provider.
+Publish rendered text files as deterministic OCI artifacts that Flux can consume. Artifact publication uses native Go without subprocesses, Docker login, kubeconfig or Flux CLI. The optional Flux synchronization resource uses an explicit Kubernetes connection and may invoke an explicitly configured authentication plugin.
 
 **Status:** [v0.1.0 is published](https://github.com/segator/terraform-provider-ocibundle/releases/tag/v0.1.0) and available from the [Terraform Registry](https://registry.terraform.io/providers/segator/ocibundle/latest). Release Please prepares version PRs; merging one runs verification, publishes signed binaries, and checks installation from the public registry.
 
@@ -10,11 +10,13 @@ flowchart LR
     B --> C[ocibundle_artifact]
     C --> D[OCI registry]
     D --> E[Flux OCIRepository]
-    E --> F[Kustomization / HelmRelease]
-    G[Kubernetes provider] --> E
+    E --> F[Root Kustomization]
+    F --> H[Child Kustomizations / HelmReleases]
+    G[ocibundle_flux_sync - unreleased] --> E
+    G --> F
 ```
 
-This provider owns **C → D**. Your Terraform configuration owns rendering, registry credentials and any Kubernetes resources. A successful apply confirms the artifact is available at the **origin registry**; it does not wait for replication or cluster reconciliation.
+The released `ocibundle_artifact` owns **C → D** and confirms publication at the **origin registry**. The unreleased `ocibundle_flux_sync` additionally manages **E + F** and waits for their exact revision and configured health checks. Rendering, credentials, cluster creation and Flux installation remain with the caller.
 
 ## Example
 
@@ -85,7 +87,7 @@ Use `repository_url` and `digest` (or `tag`) in your separately managed Flux `OC
 ## Documentation and development
 
 - [Provider configuration](docs/index.md)
-- [Artifact resource](docs/resources/artifact.md)
+- [Artifact resource](docs/resources/artifact.md) · [Flux source/root resource (unreleased)](docs/resources/flux_sync.md)
 - [Development and functional checks](docs/development.md) · [Verification record](docs/verification.md)
 - [Signed releases and registry registration](docs/releasing.md)
 - [Functional specifications](openspec/specs/) · [Implementation change](openspec/changes/implement-oci-provider/)
@@ -102,3 +104,10 @@ make integration TF_CLI=terraform
 Integration needs Docker and Flux CLI **on the contributor machine only**. It starts a disposable local Distribution registry, invokes the actual provider through Terraform/OpenTofu, and removes its temporary state and container. No unit-test suite is included.
 
 Licensed under Apache-2.0.
+
+## Flux source/root synchronization (unreleased)
+
+`ocibundle_flux_sync` manages an OCIRepository and root Kustomization together,
+plans first creation without an existing Kubernetes API, detects managed-field
+drift and waits for the exact artifact revision. See [the resource contract](docs/resources/flux_sync.md).
+Artifact publication remains a separate `ocibundle_artifact` resource.

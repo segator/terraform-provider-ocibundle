@@ -39,6 +39,8 @@ make check
 make spec-check
 make integration TF_CLI=tofu
 make integration TF_CLI=terraform
+make integration-flux TF_CLI=tofu
+make integration-flux TF_CLI=terraform
 make release-check
 ```
 
@@ -65,3 +67,9 @@ npx openspec validate --all --strict --no-interactive
 ```
 
 Use OpenSpec changes for subsequent behavioral changes and update the integration scenarios with the contract. OpenSpec is a development dependency, never a provider runtime dependency. The npm lockfile overrides the transitive `tar` dependency to patched `8.1.4`.
+
+The Flux suite additionally needs kind, kubectl and Flux on PATH. It creates a
+new kind cluster from a saved plan with unknown connection inputs, installs the
+two Flux controllers, and cleans up its own cluster and registry. Production
+resource code does not execute those bootstrap commands. See
+[flux_sync](resources/flux_sync.md) for the lifecycle and drift contract.

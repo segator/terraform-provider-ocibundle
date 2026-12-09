@@ -61,3 +61,14 @@ jobs:
         with:
           version: '2.8.7'
       - run: make integration TF_CLI=${{ matrix.cli }}
+      - name: Install local Kubernetes test tools
+        run: |
+          go install sigs.k8s.io/kind@v0.31.0
+          mkdir -p "$RUNNER_TEMP/flux-test-bin"
+          curl --retry 3 -fsSLo "$RUNNER_TEMP/flux-test-bin/kubectl" https://dl.k8s.io/release/v1.35.0/bin/linux/amd64/kubectl
+          curl --retry 3 -fsSLo "$RUNNER_TEMP/flux-test-bin/kubectl.sha256" https://dl.k8s.io/release/v1.35.0/bin/linux/amd64/kubectl.sha256
+          cd "$RUNNER_TEMP/flux-test-bin"
+          echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
+          chmod +x kubectl
+          echo "$RUNNER_TEMP/flux-test-bin" >> "$GITHUB_PATH"
+      - run: make integration-flux TF_CLI=${{ matrix.cli }}

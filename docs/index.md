@@ -5,7 +5,7 @@ description: "Publish rendered files as deterministic Flux-compatible OCI artifa
 
 # ocibundle Provider
 
-Configure a registry endpoint and credentials. Each provider configuration manages one registry; use aliases for multiple registries. The provider does not read Docker credentials, execute helper programs or contact Kubernetes.
+Configure a registry endpoint and credentials. Each provider configuration manages one registry; use aliases for multiple registries. Registry publication does not read Docker credentials, execute helper programs or contact Kubernetes. The optional [Flux synchronization resource](resources/flux_sync.md) uses its own explicit Kubernetes connection and can invoke a configured exec authentication plugin.
 
 ```hcl
 provider "ocibundle" {

@@ -77,6 +77,6 @@ func (p *OCIProvider) Configure(ctx context.Context, req provider.ConfigureReque
 	resp.ResourceData = client
 }
 func (p *OCIProvider) Resources(_ context.Context) []func() resource.Resource {
-	return []func() resource.Resource{NewArtifactResource}
+	return []func() resource.Resource{NewArtifactResource, NewFluxSyncResource}
 }
 func (p *OCIProvider) DataSources(_ context.Context) []func() datasource.DataSource { return nil }
