@@ -15,4 +15,4 @@
 - [x] 4.2 Run Go checks, OpenSpec validation and release-package checks; record actual results.
 
 ## 5. Delivery
-- [ ] 5.1 Commit and push using the personal GitHub account; leave public release and registry registration explicitly pending.
+- [x] 5.1 Commit and push using the personal GitHub account; leave public release and registry registration explicitly pending.
