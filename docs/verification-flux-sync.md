@@ -59,3 +59,10 @@ These generic tests prove the provider's source/root lifecycle, not the readines
 contract of any particular product's nested Kustomizations. A consumer must define
 that contract so an earlier stackgroup does not wait on configuration delivered by
 a later one. No cloud-cluster clean-install claim is made from the local fixture.
+
+## Provider configuration and substitution references
+
+The full Terraform and OpenTofu kind suites exercise the provider-level Kubernetes
+connection, initial saved plan, default flux-system namespace and ConfigMap
+substitution with inline overrides. Retargeting the provider to a different
+endpoint is rejected before accessing it.

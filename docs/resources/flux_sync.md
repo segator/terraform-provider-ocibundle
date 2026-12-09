@@ -1,3 +1,8 @@
+---
+page_title: "ocibundle_flux_sync Resource"
+description: "Manage a Flux OCI source and root Kustomization together."
+---
+
 # ocibundle_flux_sync
 
 Own one Flux `OCIRepository` and one root `Kustomization` as a single resource.
@@ -7,7 +12,8 @@ cluster must serve `source.toolkit.fluxcd.io/v1` OCIRepository and
 `kustomize.toolkit.fluxcd.io/v1` Kustomization APIs.
 
 ```hcl
-resource "ocibundle_flux_sync" "app" {
+provider "ocibundle" {
+  alias = "sync"
   kubernetes = {
     host                   = module.cluster.endpoint
     cluster_ca_certificate = module.cluster.ca_pem
@@ -17,8 +23,11 @@ resource "ocibundle_flux_sync" "app" {
       args        = ["eks", "get-token", "--cluster-name", module.cluster.name, "--region", var.region]
     }
   }
-  name            = "app"
-  namespace       = "flux-system"
+}
+
+resource "ocibundle_flux_sync" "app" {
+  provider         = ocibundle.sync
+  name             = "app"
   repository_url  = var.cluster_visible_repository_url
   tag             = ocibundle_artifact.app.tag
   digest          = ocibundle_artifact.app.digest
@@ -28,6 +37,10 @@ resource "ocibundle_flux_sync" "app" {
     path          = "./deployments"
     dependencies  = ["platform"]
     substitutions = { environment = var.environment }
+    substitute_from = [{
+      kind = "ConfigMap"
+      name = "platform-config"
+    }]
   }
   depends_on = [module.flux_bootstrap]
 }
@@ -59,10 +72,26 @@ literal args and no shell; interactive input is disabled. Executable availabilit
 and cloud credentials remain the caller's responsibility. Registry publication
 still uses native Go without subprocesses.
 
-Token, private key and exec environment are sensitive in plan output but **stored
-in state**. Prefer renewable exec authentication to short-lived tokens stored in
-state. Protect saved plans and state. Changing the host, namespace or object names
-requires replacement; updating credentials does not.
+Configure Kubernetes on the provider. Use separate aliases for distinct clusters
+or for independent registry publication. The resource records the endpoint to guard
+against refresh or apply on the wrong cluster. To move it, remove it using the
+original connection before configuring a resource for the new cluster. The root
+namespace defaults to `flux-system`. Changing namespace or object names requires
+replacement. Authentication remains in provider configuration.
+
+For configurations previously using resource-level `kubernetes` in 0.1.1, move the
+settings to the provider with the same endpoint, then remove the resource argument.
+The old argument is deprecated and retained for compatibility. Values already
+captured in state history require the usual backend protections.
+
+## Substitutions
+
+`root.substitute_from` accepts ordered references with `kind` (`ConfigMap` or
+`Secret`), `name`, and optional `optional` (default `false`). Flux reads the objects
+from the root namespace during reconciliation. Inline `root.substitutions` take
+precedence, and later references override earlier ones. Required references must
+exist before the root reconciles. Keeping the referenced values in the cluster
+means Terraform only stores the references.
 
 ## Synchronization
 
@@ -114,7 +143,7 @@ Outputs: `id`, `source_uid`, `root_uid`, `revision`, `reconciled`.
 An unowned existing object requires explicit `adopt_existing = true`. Release its
 previous Terraform/Flux owner first, preserve names and review the plan. Apply
 adopts the configured fields with server-side apply and retains existing UIDs.
-The resource uses adoption rather than CLI import: resource-scoped connection
+The resource uses adoption rather than CLI import: connection
 inputs are not available to the import RPC, and credentials must not be encoded
 in an import ID. Provider-owned objects can be resumed without the adoption flag.
 

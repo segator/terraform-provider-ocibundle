@@ -15,7 +15,13 @@ import (
 )
 
 type OCIProvider struct{ version string }
+
+type providerClients struct {
+	registry   *registry.Client
+	kubernetes types.Object
+}
 type providerModel struct {
+	Kubernetes    types.Object `tfsdk:"kubernetes"`
 	Registry      types.String `tfsdk:"registry"`
 	Username      types.String `tfsdk:"username"`
 	Password      types.String `tfsdk:"password"`
@@ -35,7 +41,20 @@ func (p *OCIProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *
 	resp.Schema = schema.Schema{
 		Description: "Publish deterministic Flux-compatible OCI bundles using native registry access.",
 		Attributes: map[string]schema.Attribute{
-			"registry":       schema.StringAttribute{Required: true, Description: "Registry hostname with optional port, without a scheme or repository path."},
+			"registry": schema.StringAttribute{Optional: true, Description: "Registry hostname with optional port. Required when publishing an artifact."},
+			"kubernetes": schema.SingleNestedAttribute{Optional: true, Description: "Explicit connection for Flux synchronization. May resolve during initial apply.", Attributes: map[string]schema.Attribute{
+				"host":                   schema.StringAttribute{Required: true, Description: "Kubernetes HTTPS API endpoint."},
+				"cluster_ca_certificate": schema.StringAttribute{Optional: true, Description: "Trusted cluster CA in PEM format."},
+				"token":                  schema.StringAttribute{Optional: true, Sensitive: true, Description: "Bearer token."},
+				"client_certificate":     schema.StringAttribute{Optional: true, Description: "Client certificate in PEM format."},
+				"client_key":             schema.StringAttribute{Optional: true, Sensitive: true, Description: "Client private key in PEM format."},
+				"exec": schema.SingleNestedAttribute{Optional: true, Description: "Explicit client-go credential plugin.", Attributes: map[string]schema.Attribute{
+					"api_version": schema.StringAttribute{Required: true},
+					"command":     schema.StringAttribute{Required: true},
+					"args":        schema.ListAttribute{Optional: true, ElementType: types.StringType},
+					"env":         schema.MapAttribute{Optional: true, Sensitive: true, ElementType: types.StringType},
+				}},
+			}},
 			"username":       schema.StringAttribute{Optional: true, Description: "Registry username. Defaults to OCIBUNDLE_USERNAME when omitted."},
 			"password":       schema.StringAttribute{Optional: true, Sensitive: true, Description: "Registry password or token. Defaults to OCIBUNDLE_PASSWORD when omitted."},
 			"plain_http":     schema.BoolAttribute{Optional: true, Description: "Allow plain HTTP. Default false. Only use for a trusted local registry."},
@@ -48,6 +67,12 @@ func (p *OCIProvider) Configure(ctx context.Context, req provider.ConfigureReque
 	var data providerModel
 	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	clients := &providerClients{kubernetes: data.Kubernetes}
+	resp.ResourceData = clients
+	validateKubernetes(ctx, data.Kubernetes, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() || data.Registry.IsNull() {
 		return
 	}
 	if data.Registry.IsUnknown() || data.Username.IsUnknown() || data.Password.IsUnknown() || data.PlainHTTP.IsUnknown() || data.CACertificate.IsUnknown() || data.Timeout.IsUnknown() {
@@ -74,7 +99,7 @@ func (p *OCIProvider) Configure(ctx context.Context, req provider.ConfigureReque
 		resp.Diagnostics.AddError("Invalid registry configuration", err.Error())
 		return
 	}
-	resp.ResourceData = client
+	clients.registry = client
 }
 func (p *OCIProvider) Resources(_ context.Context) []func() resource.Resource {
 	return []func() resource.Resource{NewArtifactResource, NewFluxSyncResource}

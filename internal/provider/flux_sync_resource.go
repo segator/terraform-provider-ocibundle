@@ -24,9 +24,10 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
-type fluxSyncResource struct{}
+type fluxSyncResource struct{ kubernetes types.Object }
 type fluxSyncModel struct {
 	Kubernetes     types.Object `tfsdk:"kubernetes"`
+	ClusterHost    types.String `tfsdk:"cluster_host"`
 	Namespace      types.String `tfsdk:"namespace"`
 	Name           types.String `tfsdk:"name"`
 	RepositoryURL  types.String `tfsdk:"repository_url"`
@@ -68,7 +69,16 @@ type healthCheckModel struct {
 
 var healthCheckType = types.ObjectType{AttrTypes: map[string]attr.Type{"api_version": types.StringType, "kind": types.StringType, "name": types.StringType, "namespace": types.StringType}}
 
+type substituteReferenceModel struct {
+	Kind     types.String `tfsdk:"kind"`
+	Name     types.String `tfsdk:"name"`
+	Optional types.Bool   `tfsdk:"optional"`
+}
+
+var substituteReferenceType = types.ObjectType{AttrTypes: map[string]attr.Type{"kind": types.StringType, "name": types.StringType, "optional": types.BoolType}}
+
 type rootModel struct {
+	SubstituteFrom types.List   `tfsdk:"substitute_from"`
 	Timeout        types.String `tfsdk:"timeout"`
 	HealthChecks   types.List   `tfsdk:"health_checks"`
 	Name           types.String `tfsdk:"name"`
@@ -89,6 +99,18 @@ var (
 )
 
 func NewFluxSyncResource() resource.Resource { return &fluxSyncResource{} }
+func (r *fluxSyncResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
+	if req.ProviderData == nil {
+		return
+	}
+	clients, ok := req.ProviderData.(*providerClients)
+	if !ok {
+		resp.Diagnostics.AddError("Unexpected provider configuration", "Expected ocibundle provider settings.")
+		return
+	}
+	r.kubernetes = clients.kubernetes
+}
+
 func (r *fluxSyncResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
 	resp.TypeName = req.ProviderTypeName + "_flux_sync"
 }
@@ -103,8 +125,8 @@ func requiredName(description string) schema.StringAttribute {
 }
 func (r *fluxSyncResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{Description: "Manage a Flux OCIRepository and root Kustomization together. Initial plan never contacts Kubernetes; create/update wait for the exact artifact revision and current-generation Ready. Existing-resource refresh requires API connectivity.", Attributes: map[string]schema.Attribute{
-		"kubernetes": schema.SingleNestedAttribute{Required: true, Description: "Explicit resource-scoped connection; may be unknown during first plan. Never reads ambient kubeconfig. Authentication values are stored in state; prefer exec for renewable credentials.", Attributes: map[string]schema.Attribute{
-			"host":                   requiredName("Kubernetes HTTPS API endpoint. Changing clusters replaces the managed pair."),
+		"kubernetes": schema.SingleNestedAttribute{Optional: true, DeprecationMessage: "Configure Kubernetes on the ocibundle provider instead.", Description: "Legacy connection from version 0.1.1. Authentication values are stored in state when this resource argument is used.", Attributes: map[string]schema.Attribute{
+			"host":                   schema.StringAttribute{Required: true, Description: "Kubernetes HTTPS API endpoint."},
 			"cluster_ca_certificate": schema.StringAttribute{Optional: true, Description: "Trusted cluster CA in PEM format. System trust is used when omitted."},
 			"token":                  schema.StringAttribute{Optional: true, Sensitive: true, Description: "Explicit bearer token. Mutually exclusive with certificate or exec authentication."},
 			"client_certificate":     schema.StringAttribute{Optional: true, Description: "Client certificate PEM, paired with client_key."},
@@ -142,16 +164,26 @@ func (r *fluxSyncResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 					"namespace":   defaultString("", "Namespace of the checked object; empty uses Flux's default scope."),
 				}},
 			},
+			"substitute_from": schema.ListNestedAttribute{Optional: true, Computed: true,
+				Default:     listdefault.StaticValue(types.ListValueMust(substituteReferenceType, []attr.Value{})),
+				Description: "Ordered Flux substitution references to ConfigMaps or Secrets in the root namespace. Terraform stores references only.",
+				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+					"kind":     schema.StringAttribute{Required: true},
+					"name":     schema.StringAttribute{Required: true},
+					"optional": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false)},
+				}},
+			},
 			"substitutions":   emptyMap("Flux postBuild substitution values. Stored in state and in the root object."),
 			"annotations":     emptyMap("Additional root annotations. Ownership and reconciliation annotations are reserved."),
 			"prune":           schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(true), Description: "Prune objects removed from the root inventory."},
 			"deletion_policy": defaultString("Orphan", "Flux deletionPolicy: Orphan, MirrorPrune, Delete or WaitForTermination. Default Orphan preserves children when the root is destroyed."),
 		}},
-		"id":         schema.StringAttribute{Computed: true, Description: "Namespace/source/root identity within the explicitly configured cluster."},
-		"source_uid": schema.StringAttribute{Computed: true, Description: "Tracked OCIRepository UID."},
-		"root_uid":   schema.StringAttribute{Computed: true, Description: "Tracked Kustomization UID."},
-		"reconciled": schema.BoolAttribute{Computed: true, Description: "True only when managed fields and exact revision readiness match. Drift or missing objects plan repair."},
-		"revision":   schema.StringAttribute{Computed: true, Description: "Expected synchronized tag@digest revision after successful apply."},
+		"id":           schema.StringAttribute{Computed: true, Description: "Namespace/source/root identity within the explicitly configured cluster."},
+		"cluster_host": schema.StringAttribute{Computed: true, Description: "Recorded Kubernetes API endpoint used to guard against cross-cluster refresh or writes."},
+		"source_uid":   schema.StringAttribute{Computed: true, Description: "Tracked OCIRepository UID."},
+		"root_uid":     schema.StringAttribute{Computed: true, Description: "Tracked Kustomization UID."},
+		"reconciled":   schema.BoolAttribute{Computed: true, Description: "True only when managed fields and exact revision readiness match. Drift or missing objects plan repair."},
+		"revision":     schema.StringAttribute{Computed: true, Description: "Expected synchronized tag@digest revision after successful apply."},
 	}}
 }
 func knownValue(v attr.Value) bool {
@@ -183,9 +215,25 @@ func knownValue(v attr.Value) bool {
 	}
 	return true
 }
-func (m fluxSyncModel) unpack(ctx context.Context, d *diag.Diagnostics) (fluxsync.Connection, fluxsync.Config) {
+func (r *fluxSyncResource) unpack(ctx context.Context, m fluxSyncModel, d *diag.Diagnostics) (fluxsync.Connection, fluxsync.Config) {
 	var kube kubeModel
-	d.Append(m.Kubernetes.As(ctx, &kube, basetypes.ObjectAsOptions{})...)
+	value := r.kubernetes
+	if value.IsNull() {
+		value = m.Kubernetes
+	}
+	if value.IsNull() || !knownValue(value) {
+		d.AddError("Kubernetes configuration unavailable", "Configure the ocibundle provider with an explicit Kubernetes connection. The endpoint and authentication must be known before refreshing or applying Flux synchronization.")
+		return fluxsync.Connection{}, fluxsync.Config{}
+	}
+	d.Append(value.As(ctx, &kube, basetypes.ObjectAsOptions{})...)
+	previousHost := m.ClusterHost.ValueString()
+	if previousHost == "" && !m.Kubernetes.IsNull() && knownValue(m.Kubernetes) {
+		previousHost = m.Kubernetes.Attributes()["host"].(types.String).ValueString()
+	}
+	if previousHost != "" && strings.TrimSuffix(previousHost, "/") != strings.TrimSuffix(kube.Host.ValueString(), "/") {
+		d.AddError("Kubernetes endpoint changed", "Use the original provider configuration to manage or destroy this resource before targeting another cluster.")
+		return fluxsync.Connection{}, fluxsync.Config{}
+	}
 	var root rootModel
 	d.Append(m.Root.As(ctx, &root, basetypes.ObjectAsOptions{})...)
 	connection := fluxsync.Connection{Host: kube.Host.ValueString(), CA: kube.CA.ValueString(), Token: kube.Token.ValueString(), Certificate: kube.Certificate.ValueString(), Key: kube.Key.ValueString()}
@@ -215,6 +263,13 @@ func (m fluxSyncModel) unpack(ctx context.Context, d *diag.Diagnostics) (fluxsyn
 		d.Append(root.HealthChecks.ElementsAs(ctx, &checks, false)...)
 		for _, check := range checks {
 			config.HealthChecks = append(config.HealthChecks, fluxsync.HealthCheck{APIVersion: check.APIVersion.ValueString(), Kind: check.Kind.ValueString(), Name: check.Name.ValueString(), Namespace: check.Namespace.ValueString()})
+		}
+	}
+	if !root.SubstituteFrom.IsNull() {
+		var refs []substituteReferenceModel
+		d.Append(root.SubstituteFrom.ElementsAs(ctx, &refs, false)...)
+		for _, ref := range refs {
+			config.SubstituteFrom = append(config.SubstituteFrom, fluxsync.SubstituteReference{Kind: ref.Kind.ValueString(), Name: ref.Name.ValueString(), Optional: ref.Optional.ValueBool()})
 		}
 	}
 	return connection, config
@@ -250,35 +305,7 @@ func (r *fluxSyncResource) ValidateConfig(ctx context.Context, req resource.Vali
 			resp.Diagnostics.AddError("Invalid repository URL", "Use an oci://host/repository URL without tag, digest or credentials")
 		}
 	}
-	if knownValue(m.Kubernetes) && !m.Kubernetes.IsNull() {
-		var k kubeModel
-		resp.Diagnostics.Append(m.Kubernetes.As(ctx, &k, basetypes.ObjectAsOptions{})...)
-		u, err := url.Parse(k.Host.ValueString())
-		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
-			resp.Diagnostics.AddError("Invalid Kubernetes endpoint", "host must be an explicit HTTPS endpoint")
-		}
-		methods := 0
-		if !k.Token.IsNull() {
-			methods++
-		}
-		if !k.Certificate.IsNull() || !k.Key.IsNull() {
-			methods++
-			if k.Certificate.IsNull() != k.Key.IsNull() {
-				resp.Diagnostics.AddError("Invalid client authentication", "client_certificate and client_key must be supplied together")
-			}
-		}
-		if !k.Exec.IsNull() {
-			methods++
-			var e execModel
-			resp.Diagnostics.Append(k.Exec.As(ctx, &e, basetypes.ObjectAsOptions{})...)
-			if e.Command.ValueString() == "" || (e.APIVersion.ValueString() != "client.authentication.k8s.io/v1" && e.APIVersion.ValueString() != "client.authentication.k8s.io/v1beta1") {
-				resp.Diagnostics.AddError("Invalid credential plugin", "exec requires a command and client.authentication.k8s.io/v1 or v1beta1")
-			}
-		}
-		if methods > 1 {
-			resp.Diagnostics.AddError("Ambiguous Kubernetes authentication", "Choose only one of token, client certificate/key, or exec")
-		}
-	}
+	validateKubernetes(ctx, m.Kubernetes, &resp.Diagnostics)
 	if knownValue(m.Root) && !m.Root.IsNull() {
 		var v rootModel
 		resp.Diagnostics.Append(m.Root.As(ctx, &v, basetypes.ObjectAsOptions{})...)
@@ -296,6 +323,18 @@ func (r *fluxSyncResource) ValidateConfig(ctx context.Context, req resource.Vali
 			case "Orphan", "MirrorPrune", "Delete", "WaitForTermination":
 			default:
 				resp.Diagnostics.AddError("Invalid deletion policy", "Use Orphan, MirrorPrune, Delete or WaitForTermination")
+			}
+		}
+		if !v.SubstituteFrom.IsNull() {
+			var refs []substituteReferenceModel
+			resp.Diagnostics.Append(v.SubstituteFrom.ElementsAs(ctx, &refs, false)...)
+			for _, ref := range refs {
+				if ref.Kind.ValueString() != "ConfigMap" && ref.Kind.ValueString() != "Secret" {
+					resp.Diagnostics.AddError("Invalid substitution reference kind", "root.substitute_from accepts ConfigMap or Secret.")
+				}
+				if len(validation.IsDNS1123Subdomain(ref.Name.ValueString())) != 0 {
+					resp.Diagnostics.AddError("Invalid substitution reference name", "root.substitute_from name must be a DNS subdomain name.")
+				}
 			}
 		}
 		for key := range v.Annotations.Elements() {
@@ -322,6 +361,9 @@ func (r *fluxSyncResource) ModifyPlan(ctx context.Context, req resource.ModifyPl
 		var old fluxSyncModel
 		resp.Diagnostics.Append(req.State.Get(ctx, &old)...)
 		m.ID = old.ID
+		if !old.ClusterHost.IsNull() {
+			m.ClusterHost = old.ClusterHost
+		}
 		if old.SourceUID.ValueString() != "" {
 			m.SourceUID = old.SourceUID
 		} else {
@@ -339,7 +381,7 @@ func (m fluxSyncModel) owner(connection fluxsync.Connection) string {
 	return fluxsync.Hash([]string{connection.Host, m.Namespace.ValueString(), m.Name.ValueString(), m.Root.Attributes()["name"].(types.String).ValueString()})
 }
 func (r *fluxSyncResource) reconcile(ctx context.Context, m *fluxSyncModel, d *diag.Diagnostics) {
-	connection, config := m.unpack(ctx, d)
+	connection, config := r.unpack(ctx, *m, d)
 	if d.HasError() {
 		return
 	}
@@ -362,6 +404,7 @@ func (r *fluxSyncResource) reconcile(ctx context.Context, m *fluxSyncModel, d *d
 		d.AddError("Cannot apply OCIRepository", err.Error())
 		return
 	}
+	m.ClusterHost = types.StringValue(strings.TrimSuffix(connection.Host, "/"))
 	m.ID = types.StringValue(config.Namespace + "/" + config.Name + "/" + config.RootName)
 	m.SourceUID = types.StringValue(string(source.GetUID()))
 	if m.RootUID.IsUnknown() || m.RootUID.IsNull() {
@@ -417,7 +460,7 @@ func (r *fluxSyncResource) Read(ctx context.Context, req resource.ReadRequest, r
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	connection, config := m.unpack(ctx, &resp.Diagnostics)
+	connection, config := r.unpack(ctx, m, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -435,6 +478,7 @@ func (r *fluxSyncResource) Read(ctx context.Context, req resource.ReadRequest, r
 		resp.State.RemoveResource(ctx)
 		return
 	}
+	m.ClusterHost = types.StringValue(strings.TrimSuffix(connection.Host, "/"))
 	desired := config.Desired(m.owner(connection))
 	m.Reconciled = types.BoolValue(fluxsync.Matches(pair.Source, desired.Source) && fluxsync.Matches(pair.Root, desired.Root) && fluxsync.Ready(pair.Source, config.Revision(), "artifact.revision") && fluxsync.Ready(pair.Root, config.Revision(), "lastAppliedRevision"))
 	if pair.Source == nil {
@@ -483,6 +527,18 @@ func (r *fluxSyncResource) Read(ctx context.Context, req resource.ReadRequest, r
 		}
 		attributes["health_checks"], dd = types.ListValueFrom(ctx, healthCheckType, checks)
 		resp.Diagnostics.Append(dd...)
+		refs := []substituteReferenceModel{}
+		refValues, _, _ := unstructured.NestedSlice(pair.Root.Object, "spec", "postBuild", "substituteFrom")
+		for _, value := range refValues {
+			if entry, ok := value.(map[string]any); ok {
+				kind, _ := entry["kind"].(string)
+				name, _ := entry["name"].(string)
+				optional, _ := entry["optional"].(bool)
+				refs = append(refs, substituteReferenceModel{Kind: types.StringValue(kind), Name: types.StringValue(name), Optional: types.BoolValue(optional)})
+			}
+		}
+		attributes["substitute_from"], dd = types.ListValueFrom(ctx, substituteReferenceType, refs)
+		resp.Diagnostics.Append(dd...)
 		substitutions := map[string]string{}
 		for k := range config.Substitutions {
 			v, found, _ := unstructured.NestedString(pair.Root.Object, "spec", "postBuild", "substitute", k)
@@ -511,7 +567,7 @@ func (r *fluxSyncResource) Delete(ctx context.Context, req resource.DeleteReques
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	connection, config := m.unpack(ctx, &resp.Diagnostics)
+	connection, config := r.unpack(ctx, m, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -529,5 +585,37 @@ func (r *fluxSyncResource) Delete(ctx context.Context, req resource.DeleteReques
 	}
 	if err = fluxsync.Delete(opctx, client.Source, config.Name, m.SourceUID.ValueString()); err != nil {
 		resp.Diagnostics.AddError("Cannot delete OCIRepository", err.Error())
+	}
+}
+
+func validateKubernetes(ctx context.Context, value types.Object, d *diag.Diagnostics) {
+	if knownValue(value) && !value.IsNull() {
+		var k kubeModel
+		d.Append(value.As(ctx, &k, basetypes.ObjectAsOptions{})...)
+		u, err := url.Parse(k.Host.ValueString())
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+			d.AddError("Invalid Kubernetes endpoint", "host must be an explicit HTTPS endpoint")
+		}
+		methods := 0
+		if !k.Token.IsNull() {
+			methods++
+		}
+		if !k.Certificate.IsNull() || !k.Key.IsNull() {
+			methods++
+			if k.Certificate.IsNull() != k.Key.IsNull() {
+				d.AddError("Invalid client authentication", "client_certificate and client_key must be supplied together")
+			}
+		}
+		if !k.Exec.IsNull() {
+			methods++
+			var e execModel
+			d.Append(k.Exec.As(ctx, &e, basetypes.ObjectAsOptions{})...)
+			if e.Command.ValueString() == "" || (e.APIVersion.ValueString() != "client.authentication.k8s.io/v1" && e.APIVersion.ValueString() != "client.authentication.k8s.io/v1beta1") {
+				d.AddError("Invalid credential plugin", "exec requires a command and client.authentication.k8s.io/v1 or v1beta1")
+			}
+		}
+		if methods > 1 {
+			d.AddError("Ambiguous Kubernetes authentication", "Choose only one of token, client certificate/key, or exec")
+		}
 	}
 }

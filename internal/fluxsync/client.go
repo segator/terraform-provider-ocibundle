@@ -42,9 +42,15 @@ type Exec struct {
 	Args       []string          `json:"args"`
 	Env        map[string]string `json:"env"`
 }
+type SubstituteReference struct {
+	Kind, Name string
+	Optional   bool
+}
+
 type HealthCheck struct{ APIVersion, Kind, Name, Namespace string }
 
 type Config struct {
+	SubstituteFrom                                                    []SubstituteReference
 	HealthChecks                                                      []HealthCheck
 	Namespace, Name, RootName, RepositoryURL, Tag, Digest, PullSecret string
 	SourceInterval, RootInterval, Path, DeletionPolicy, RootTimeout   string
@@ -103,8 +109,19 @@ func (c Config) Desired(owner string) Pair {
 	}
 	rootSpec["healthChecks"] = checks
 	rootSpec["wait"] = len(checks) == 0
-	if len(c.Substitutions) > 0 {
-		rootSpec["postBuild"] = map[string]any{"substitute": stringMap(c.Substitutions)}
+	if len(c.Substitutions) > 0 || len(c.SubstituteFrom) > 0 {
+		postBuild := map[string]any{}
+		if len(c.Substitutions) > 0 {
+			postBuild["substitute"] = stringMap(c.Substitutions)
+		}
+		if len(c.SubstituteFrom) > 0 {
+			refs := make([]any, 0, len(c.SubstituteFrom))
+			for _, ref := range c.SubstituteFrom {
+				refs = append(refs, map[string]any{"kind": ref.Kind, "name": ref.Name, "optional": ref.Optional})
+			}
+			postBuild["substituteFrom"] = refs
+		}
+		rootSpec["postBuild"] = postBuild
 	}
 	request := Hash(struct {
 		Source, Root any
@@ -148,6 +165,7 @@ func (c *Client) Read(ctx context.Context, config Config) (Pair, error) {
 	}
 	return Pair{source, root}, nil
 }
+
 func owns(obj *unstructured.Unstructured, owner, uid string, adopt bool) bool {
 	return obj == nil || adopt || obj.GetAnnotations()[OwnerAnnotation] == owner || (uid != "" && string(obj.GetUID()) == uid)
 }
