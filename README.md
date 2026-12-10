@@ -2,7 +2,7 @@
 
 Publish rendered text files as deterministic OCI artifacts that Flux can consume. Artifact publication uses native Go without subprocesses, Docker login, kubeconfig or Flux CLI. The optional Flux synchronization resource uses an explicit Kubernetes connection and may invoke an explicitly configured authentication plugin.
 
-**Status:** [v0.1.0 is published](https://github.com/segator/terraform-provider-ocibundle/releases/tag/v0.1.0) and available from the [Terraform Registry](https://registry.terraform.io/providers/segator/ocibundle/latest). Release Please prepares version PRs; merging one runs verification, publishes signed binaries, and checks installation from the public registry.
+**Status:** GitHub hosts the signed [v0.1.1 release](https://github.com/segator/terraform-provider-ocibundle/releases/tag/v0.1.1). Check the [Terraform Registry](https://registry.terraform.io/providers/segator/ocibundle/latest) for indexed versions. Release Please runs verification, publishes signed binaries, and checks installation from the public registry.
 
 ```mermaid
 flowchart LR
@@ -12,11 +12,11 @@ flowchart LR
     D --> E[Flux OCIRepository]
     E --> F[Root Kustomization]
     F --> H[Child Kustomizations / HelmReleases]
-    G[ocibundle_flux_sync - unreleased] --> E
+    G[ocibundle_flux_sync] --> E
     G --> F
 ```
 
-The released `ocibundle_artifact` owns **C → D** and confirms publication at the **origin registry**. The unreleased `ocibundle_flux_sync` additionally manages **E + F** and waits for their exact revision and configured health checks. Rendering, credentials, cluster creation and Flux installation remain with the caller.
+The released `ocibundle_artifact` owns **C → D** and confirms publication at the **origin registry**. `ocibundle_flux_sync` additionally manages **E + F** and waits for their exact revision and configured health checks. Rendering, credentials, cluster creation and Flux installation remain with the caller.
 
 ## Example
 
@@ -27,7 +27,7 @@ terraform {
   required_providers {
     ocibundle = {
       source  = "segator/ocibundle"
-      version = "~> 0.1.0"
+      version = "~> 0.1.1"
     }
   }
 }
@@ -87,7 +87,7 @@ Use `repository_url` and `digest` (or `tag`) in your separately managed Flux `OC
 ## Documentation and development
 
 - [Provider configuration](docs/index.md)
-- [Artifact resource](docs/resources/artifact.md) · [Flux source/root resource (unreleased)](docs/resources/flux_sync.md)
+- [Artifact resource](docs/resources/artifact.md) · [Flux source/root resource](docs/resources/flux_sync.md)
 - [Development and functional checks](docs/development.md) · [Verification record](docs/verification.md)
 - [Signed releases and registry registration](docs/releasing.md)
 - [Functional specifications](openspec/specs/) · [Implementation change](openspec/changes/implement-oci-provider/)
@@ -105,9 +105,9 @@ Integration needs Docker and Flux CLI **on the contributor machine only**. It st
 
 Licensed under Apache-2.0.
 
-## Flux source/root synchronization (unreleased)
+## Flux source/root synchronization
 
-`ocibundle_flux_sync` manages an OCIRepository and root Kustomization together,
+`ocibundle_flux_sync` is available from version `0.1.1`. It manages an OCIRepository and root Kustomization together,
 plans first creation without an existing Kubernetes API, detects managed-field
 drift and waits for the exact artifact revision. See [the resource contract](docs/resources/flux_sync.md).
 Artifact publication remains a separate `ocibundle_artifact` resource.
