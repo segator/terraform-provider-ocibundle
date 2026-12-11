@@ -35,6 +35,7 @@ type suite struct {
 	config                                  map[string]any
 	writes                                  atomic.Int64
 	fault                                   atomic.Int32
+	firstManifestLookup                     atomic.Bool
 }
 
 func main() {
@@ -111,6 +112,7 @@ func run(cli, binary, image, flux string) error {
 	s.env = append(s.env, "TF_CLI_CONFIG_FILE="+rc, "TF_IN_AUTOMATION=1", "CHECKPOINT_DISABLE=1", "OCIBUNDLE_USERNAME="+username, "OCIBUNDLE_PASSWORD="+password)
 	target, _ := url.Parse(backend)
 	proxy := httputil.NewSingleHostReverseProxy(target)
+	s.firstManifestLookup.Store(true)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, p, ok := r.BasicAuth()
 		if !ok || u != username || p != password {
@@ -121,6 +123,14 @@ func run(cli, binary, image, flux string) error {
 		}
 		if s.fault.Load() == 404 && strings.Contains(r.URL.Path, "/manifests/") {
 			http.Error(w, "proxy route missing", http.StatusNotFound)
+			return
+		}
+		repository, _, isManifest := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v2/"), "/manifests/")
+		if r.Method == http.MethodGet && isManifest && s.firstManifestLookup.Swap(false) {
+			// Harbor reports a missing repository before an initial push.
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = fmt.Fprintf(w, `{"errors":[{"code":"NOT_FOUND","message":%q}]}`, "repository "+repository+" not found")
 			return
 		}
 		if r.Method == "PUT" || r.Method == "POST" || r.Method == "PATCH" || r.Method == "DELETE" {
