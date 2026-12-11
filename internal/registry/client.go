@@ -112,9 +112,11 @@ func IsMissing(err error, ref name.Reference) bool {
 		switch string(d.Code) {
 		case "MANIFEST_UNKNOWN", "NAME_UNKNOWN":
 		case "NOT_FOUND":
-			// Harbor uses this exact response; a generic proxy 404 is not absence.
+			// Harbor reports a missing repository or artifact before the first push.
+			// Match the exact requested name so an unrelated 404 remains an error.
 			exact := strings.TrimPrefix(ref.Name(), ref.Context().RegistryStr()+"/")
-			if d.Message != "artifact "+exact+" not found" {
+			repository := ref.Context().RepositoryStr()
+			if d.Message != "artifact "+exact+" not found" && d.Message != "repository "+repository+" not found" {
 				return false
 			}
 		default:
